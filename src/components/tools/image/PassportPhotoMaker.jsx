@@ -462,22 +462,23 @@ const PassportPhotoMaker = () => {
           </div>
         </div>
 
-        {/* downloads */}
+        {/* downloads — held while the background is still being removed, so a
+            quick tap can't save the photo with its original background */}
         <div className="space-y-2 border-t border-gray-200 pt-3 dark:border-gray-700">
           <button
             type="button"
             onClick={downloadSheet}
-            disabled={busy || !src}
+            disabled={busy || !src || bgBusy}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 py-2.5 text-[13px] font-semibold text-white shadow-lg shadow-purple-600/25 hover:brightness-110 disabled:opacity-50"
           >
-            {busy && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />}
-            Download sheet · {wantCopies} photos
+            {(busy || bgBusy) && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />}
+            {bgBusy ? 'Removing background…' : `Download sheet · ${wantCopies} photos`}
           </button>
           <div className="flex gap-2">
             <button
               type="button"
               onClick={downloadOne}
-              disabled={busy || !src}
+              disabled={busy || !src || bgBusy}
               className="flex-1 rounded-xl border border-gray-200 py-2 text-[13px] font-semibold text-gray-700 hover:border-purple-300 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200"
             >
               One photo

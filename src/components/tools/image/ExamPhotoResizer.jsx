@@ -459,7 +459,7 @@ const ExamPhotoResizer = ({ presetKey: initialPreset = 'ssc', heading, intro } =
       <button
         type="button"
         onClick={run}
-        disabled={!photo || busy}
+        disabled={!photo || busy || bgBusy}
         className="mt-4 w-full sm:w-auto px-6 py-3 rounded-xl font-semibold text-white bg-gradient-to-r from-purple-600 to-pink-600 hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
       >
         {busy ? 'Preparing…' : 'Prepare for the form'}

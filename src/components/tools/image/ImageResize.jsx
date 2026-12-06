@@ -638,7 +638,8 @@ const ImageResize = () => {
   };
 
   const anyResult = results.some(Boolean);
-  const ready = items.length > 0 && items.every((it) => it.img) && !busy && (!isSizeMode || targetBytes);
+  // bgBusy: wait for background removal, or the export would still have the old background
+  const ready = items.length > 0 && items.every((it) => it.img) && !busy && !bgBusy && (!isSizeMode || targetBytes);
 
   // Encode one image (size-targeted or fixed-quality), then wrap to PDF if asked.
   // A PDF page adds ~1–2 KB, so aim the image a little under the target.
