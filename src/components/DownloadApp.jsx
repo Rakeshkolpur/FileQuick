@@ -161,8 +161,8 @@ const DownloadApp = () => {
               <li>Windows may show a blue <span className="italic">"Windows protected your PC"</span> screen when you run it — click <span className="font-semibold">More info → Run anyway</span>.</li>
             </ol>
             <p className="mt-1.5">
-              Both happen because the app isn’t signed with a paid certificate yet, not because anything is wrong. It’s
-              open source — check every line on{' '}
+              Both happen because the app isn’t signed with a paid certificate yet, not because anything is wrong. Its
+              code is public, and every installer is built automatically from it on{' '}
               <a href={DESKTOP.releasesUrl.replace('/releases', '')} className="underline" target="_blank" rel="noreferrer">GitHub</a>.
             </p>
           </div>
