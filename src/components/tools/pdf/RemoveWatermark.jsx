@@ -137,6 +137,22 @@ const WorkingOverlay = ({ p }) => (
   </div>
 );
 
+/** Small card on the compare view while the server works — the photo stays visible. */
+const ProgressCard = ({ p }) => (
+  <div className="absolute inset-x-0 bottom-3 flex justify-center px-3">
+    <div className="w-full max-w-xs rounded-xl bg-black/70 px-4 py-2.5 text-white shadow-lg backdrop-blur-sm">
+      <div className="flex items-center gap-2">
+        <span className="h-4 w-4 shrink-0 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+        <span className="text-sm font-semibold">Removing the watermark… {Math.round(p.pct || 0)}%</span>
+      </div>
+      {p.stage && <p className="mt-0.5 pl-6 text-[11px] text-white/75">{p.stage}</p>}
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/20">
+        <div className="h-full rounded-full bg-gradient-to-r from-purple-400 to-pink-400 transition-[width] duration-500" style={{ width: `${Math.max(3, Math.round(p.pct || 0))}%` }} />
+      </div>
+    </div>
+  </div>
+);
+
 const RemoveWatermark = () => {
   const [jobs, setJobs] = useState([]);
   const [activeId, setActiveId] = useState(null); // the photo on screen
@@ -146,6 +162,7 @@ const RemoveWatermark = () => {
   const [hqOk, setHqOk] = useState(null);
   const [autoOk, setAutoOk] = useState(null); // server can find + remove by itself
   const addInputRef = useRef(null);
+  const autoCtl = useRef(new Map()); // job id -> AbortController of its server run
   const jobsRef = useRef(jobs);
   jobsRef.current = jobs;
   const engineRef = useRef(engine);
@@ -188,14 +205,19 @@ const RemoveWatermark = () => {
   // mark it in red, so the usual case is "drop the photo -> press Remove".
   const loadImageJob = async (job) => {
     let editCanvas;
+    let auto = false;
     try {
       const img = await loadImageFromFile(job.file);
       editCanvas = makeEditCanvas(img);
       // a page / scan / screenshot of a document: its watermark (DRAFT,
       // CONFIDENTIAL, a logo stamp…) is lifted off so the text under it stays
       const doc = isDocumentLike(editCanvas);
+      // decided before the photo shows, so it opens straight in the compare view
+      auto = !doc && await autoRemoveAvailable();
       patchJob(job.id, {
         doc,
+        autoRunning: auto,
+        processing: auto ? { pct: 0, stage: 'Waiting…' } : null,
         method: doc ? 'doc' : 'ai',
         img,
         origEdit: editCanvas,
@@ -211,7 +233,7 @@ const RemoveWatermark = () => {
       patchJob(job.id, { loading: false, loadError: 'Could not read this image.' });
       return;
     }
-    if (!isDocumentLike(editCanvas) && await autoRemoveAvailable()) {
+    if (auto) {
       runAuto(job.id);
       return;
     }
@@ -266,12 +288,18 @@ const RemoveWatermark = () => {
   // photo + what it changed (kept as the selection, to fix it by hand)
   const runAuto = (id) => {
     setError(null);
-    patchJob(id, { processing: { pct: 0, stage: 'Waiting…' }, autoMiss: false, nudge: false });
+    autoCtl.current.get(id)?.abort();
+    const ctl = new AbortController();
+    autoCtl.current.set(id, ctl);
+    patchJob(id, {
+      processing: { pct: 0, stage: 'Waiting…' }, autoRunning: true, manual: false, autoMiss: false, nudge: false,
+    });
     autoQueue = autoQueue.then(async () => {
       const job = jobsRef.current.find((j) => j.id === id);
-      if (!job) return;
+      if (!job || ctl.signal.aborted) return;
       try {
         const r = await autoRemove(job.file, {
+          signal: ctl.signal,
           onStatus: (st) => patchJob(id, {
             processing: {
               pct: st.phase === 'upload' ? st.pct * 5 : st.phase === 'ai' ? 5 + st.pct * 93 : st.phase === 'download' ? 99 : 0,
@@ -280,11 +308,11 @@ const RemoveWatermark = () => {
           }),
         });
         const now = jobsRef.current.find((j) => j.id === id);
-        if (!now) return;
+        if (!now || ctl.signal.aborted) return;
         if (!r.found) {
           // trust the server's answer (the on-device text finder is weaker
           // and would mark random words); the user can still mark it by hand
-          patchJob(id, { processing: null, autoMiss: true, found: 0 });
+          patchJob(id, { processing: null, autoRunning: false, autoMiss: true, found: 0 });
           preloadInpaintModel();
           return;
         }
@@ -299,6 +327,7 @@ const RemoveWatermark = () => {
           return {
             ...j,
             processing: null,
+            autoRunning: false,
             touch: false,
             found: 1,
             marked: true,
@@ -309,11 +338,23 @@ const RemoveWatermark = () => {
           };
         }));
       } catch (e) {
+        if (ctl.signal.aborted) return; // the user switched to selecting by hand
         const now = jobsRef.current.find((j) => j.id === id);
-        patchJob(id, { processing: null, detectError: 'Automatic removal isn’t available right now.' });
+        patchJob(id, { processing: null, autoRunning: false, detectError: 'Automatic removal isn’t available right now.' });
         if (now) { preloadInpaintModel(); detectLocally(id, now.origEdit); }
+      } finally {
+        if (autoCtl.current.get(id) === ctl) autoCtl.current.delete(id);
       }
     });
+  };
+
+  // stop the automatic run and let the user mark the watermark themselves
+  const selectManually = (id) => {
+    autoCtl.current.get(id)?.abort();
+    patchJob(id, (j) => ({
+      processing: null, autoRunning: false, manual: true, detecting: false, marked: maskHasMarks(j.mask),
+    }));
+    preloadInpaintModel();
   };
 
   const addFiles = (list) => {
@@ -333,6 +374,7 @@ const RemoveWatermark = () => {
   useEffect(() => consumeHandoff((f) => addFiles([f]), 'photo'), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const removeJob = (id) => {
+    autoCtl.current.get(id)?.abort();
     const gone = jobsRef.current.find((j) => j.id === id);
     if (gone) revokeJob(gone);
     const rest = jobsRef.current.filter((j) => j.id !== id);
@@ -340,6 +382,8 @@ const RemoveWatermark = () => {
     if (activeId === id) setActiveId(rest.find((j) => j.kind === 'image')?.id ?? null);
   };
   const reset = () => {
+    autoCtl.current.forEach((c) => c.abort());
+    autoCtl.current.clear();
     jobsRef.current.forEach(revokeJob);
     setJobs([]);
     setActiveId(null);
@@ -441,7 +485,7 @@ const RemoveWatermark = () => {
       ? maskCopy(j.firstMask, j.origEdit.width, j.origEdit.height)
       : blankMask(j.origEdit.width, j.origEdit.height);
     return {
-      result: null, touch: false, source: j.img, editCanvas: j.origEdit, mask, marked: maskHasMarks(mask), userMarked: true,
+      result: null, touch: false, manual: true, source: j.img, editCanvas: j.origEdit, mask, marked: maskHasMarks(mask), userMarked: true,
     };
   });
 
@@ -518,27 +562,40 @@ const RemoveWatermark = () => {
         </div>
       );
     }
-    if (showsResult(j)) {
+    // the compare view: shown the moment the photo opens while the AI works
+    // (both sides still the original), then the "after" side becomes the result
+    const working = j.autoRunning && !j.manual && !showsResult(j);
+    if (working || showsResult(j)) {
       return (
         <div className="space-y-3">
           <BeforeAfter
-            key={j.result.url}
+            key={`ba-${j.id}`}
             before={j.beforeUrl}
-            after={j.result.url}
+            after={working ? j.beforeUrl : j.result.url}
             width={j.origEdit.width}
             height={j.origEdit.height}
             alt={j.file.name}
+            afterLabel={working ? 'After (working…)' : 'After'}
+            overlay={working && j.processing ? <ProgressCard p={j.processing} /> : null}
           />
           <p className="text-center text-xs text-gray-500 dark:text-gray-400">
-            {j.byServer && !j.userMarked ? 'Watermark found and removed automatically. ' : ''}Drag the line to compare before and after.
+            {working
+              ? 'The AI is finding and removing the watermark — the right side updates when it’s done. Drag the line any time.'
+              : `${j.byServer && !j.userMarked ? 'Watermark found and removed automatically. ' : ''}Drag the line left and right to compare before and after.`}
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <button type="button" onClick={() => downloadBlob(j.result.blob, j.result.name)} className={btnPrimary}>
-              ⬇ Download <span className="text-xs font-normal opacity-90">({formatBytes(j.result.size)})</span>
-            </button>
-            <button type="button" onClick={() => touchUp(j.id)} disabled={batchBusy} className={btnSecondary}>✏️ Touch up what’s left</button>
-            <button type="button" onClick={() => editAgain(j.id)} disabled={batchBusy} className={btnSecondary}>↺ Edit the selection</button>
-          </div>
+          {working ? (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button type="button" onClick={() => selectManually(j.id)} className={btnSecondary}>🖌 Select the watermark myself instead</button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button type="button" onClick={() => downloadBlob(j.result.blob, j.result.name)} className={btnPrimary}>
+                ⬇ Download <span className="text-xs font-normal opacity-90">({formatBytes(j.result.size)})</span>
+              </button>
+              <button type="button" onClick={() => editAgain(j.id)} disabled={batchBusy} className={btnSecondary} title="Back to the original photo: add to or erase the selection with the brush, then remove again">🖌 Select manually</button>
+              <button type="button" onClick={() => touchUp(j.id)} disabled={batchBusy} className={btnSecondary} title="Paint over anything left on the cleaned photo">✏️ Touch up what’s left</button>
+            </div>
+          )}
           <div className="text-center">
             <SupportLink className="inline-flex items-center gap-1 text-[11px] font-medium text-purple-600 hover:underline dark:text-purple-400" />
           </div>
@@ -559,7 +616,7 @@ const RemoveWatermark = () => {
         ? 'Red = the watermark to lift off. Text under it is kept.'
         : 'Red = what will be removed. The AI rebuilds the picture behind it.';
     } else {
-      const why = j.found ? '' : `${j.detectError || (j.autoMiss ? 'Our AI didn’t spot a watermark on this photo.' : j.doc ? 'No watermark found automatically.' : 'No text watermark found.')} `;
+      const why = j.found || (j.manual && !j.autoMiss && !j.detectError) ? '' : `${j.detectError || (j.autoMiss ? 'Our AI didn’t spot a watermark on this photo.' : j.doc ? 'No watermark found automatically.' : 'No text watermark found.')} `;
       hint = `${why}Click the watermark with ✨ Click-select, or paint over it with the brush.`;
     }
     const hintTone = j.nudge && !j.marked

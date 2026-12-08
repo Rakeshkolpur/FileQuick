@@ -8,8 +8,9 @@ import { useFitSize } from './WatermarkEditor';
  *
  * width/height (the picture's size) make it fit the page like the editor:
  * full width, at most ~65% of the screen height.
+ * overlay: shown on top (e.g. progress) — it never blocks dragging the line.
  */
-const BeforeAfter = ({ before, after, width, height, alt = '', className = '' }) => {
+const BeforeAfter = ({ before, after, width, height, alt = '', className = '', overlay = null, afterLabel = 'After' }) => {
   const [pos, setPos] = useState(50);
   const outerRef = useRef(null);
   const boxRef = useRef(null);
@@ -42,7 +43,7 @@ const BeforeAfter = ({ before, after, width, height, alt = '', className = '' })
           style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}
           draggable={false}
         />
-        <div className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.25)] pointer-events-none" style={{ left: `${pos}%` }} />
+        <div className="absolute inset-y-0 w-1 -translate-x-1/2 rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.3),0_0_8px_rgba(0,0,0,0.35)] pointer-events-none" style={{ left: `${pos}%` }} />
         <div
           role="slider"
           tabIndex={0}
@@ -54,13 +55,14 @@ const BeforeAfter = ({ before, after, width, height, alt = '', className = '' })
             if (e.key === 'ArrowLeft') setPos((p) => Math.max(0, p - 5));
             if (e.key === 'ArrowRight') setPos((p) => Math.min(100, p + 5));
           }}
-          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white text-gray-700 shadow-lg grid place-items-center text-sm font-bold focus:outline-none focus:ring-2 focus:ring-purple-500"
+          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 h-12 w-12 rounded-full border-4 border-white bg-purple-600 text-white shadow-xl grid place-items-center text-base font-bold focus:outline-none focus:ring-2 focus:ring-purple-300"
           style={{ left: `${pos}%` }}
         >
-          ⇆
+          ‹ ›
         </div>
         <span className="absolute left-2 top-2 rounded-md bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white pointer-events-none">Before</span>
-        <span className="absolute right-2 top-2 rounded-md bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white pointer-events-none">After</span>
+        <span className="absolute right-2 top-2 rounded-md bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white pointer-events-none">{afterLabel}</span>
+        {overlay && <div className="absolute inset-0 pointer-events-none">{overlay}</div>}
       </div>
     </div>
   );
