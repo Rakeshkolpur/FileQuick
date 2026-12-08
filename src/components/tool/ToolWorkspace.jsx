@@ -25,6 +25,7 @@ const ToolWorkspace = ({
   result,
   children,
   opening,
+  mainFirstOnMobile = false, // phones: show the canvas above the settings
 }) => {
   const registerBack = useContext(ToolBackContext);
   useEffect(() => {
@@ -81,7 +82,7 @@ const ToolWorkspace = ({
           <div className="p-4 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">{footer}</div>
         )}
       </aside>
-      <div className="min-w-0 rounded-2xl border border-gray-200/70 dark:border-gray-700/60 bg-white dark:bg-gray-800 p-4 md:p-6">
+      <div className={`min-w-0 rounded-2xl border border-gray-200/70 dark:border-gray-700/60 bg-white dark:bg-gray-800 p-4 md:p-6 ${mainFirstOnMobile ? 'order-first lg:order-none' : ''}`}>
         {children}
       </div>
     </div>

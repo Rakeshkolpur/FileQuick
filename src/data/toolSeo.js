@@ -840,14 +840,14 @@ const toolSeo = {
     ],
     steps: [
       'Drop in one or more photos and/or PDFs.',
-      'Photos: check the red selection (open the editor to click-select a logo or brush anything missed). PDFs: tick which detected watermark text to remove.',
-      'Pick Fast (on your device) or High quality, then click "Remove watermarks".',
-      'Compare before/after, touch up anything left, and download the files individually or as a ZIP.',
+      'Your photo opens right on the page with any watermark text already marked in red — click-select a logo or brush anything it missed, right on the photo.',
+      'Pick Fast (on your device) or High quality, then press "Remove watermark".',
+      'Drag the line across the before/after view to check it, touch up anything left, and download. Several files? Remove from all and grab a ZIP.',
     ],
     faqs: [
       { q: 'How does the AI remove a watermark from a photo?', a: 'The marked pixels are treated as missing and an inpainting model (MI-GAN in Fast mode, LaMa in High quality) paints them back in from the surrounding picture — continuing textures, edges and colours. Only the marked area changes; the rest of the photo stays exactly as it was.' },
       { q: 'Is my photo uploaded?', a: 'In Fast mode, no — the AI runs in your browser. In High quality mode only the small crops around the marked areas are sent to our server, processed and deleted straight away; nothing is stored. PDFs are always processed in your browser.' },
-      { q: 'It didn’t find my watermark — what now?', a: 'Auto-detect looks for text. For a logo, open the editor and click it with Click-select (raise or lower the tolerance if it picks up too little or too much), or paint over it with the brush. Then remove as usual.' },
+      { q: 'It didn’t find my watermark — what now?', a: 'Auto-detect looks for text. For a logo, click it on the photo with Click-select (raise or lower the tolerance if it picks up too little or too much), or paint over it with the brush. Then remove as usual.' },
       { q: 'Does this really delete the watermark from a PDF?', a: 'It reprints each occurrence in a solid colour matched to the page, right on top of the original letters, so it is visually gone. It deliberately doesn’t fill a big box around the text — that could blank out real content the watermark happens to cross. The original text stays underneath in the file rather than being stripped out, so it is technically still there if someone dug through the file’s raw content.' },
       { q: 'Can it remove a logo watermark from a PDF?', a: 'Not automatically — PDF auto-detect only works on repeated text. Turn the page into an image with PDF to JPG and use the photo editor’s Click-select instead.' },
       { q: 'Can I do several files at once?', a: 'Yes — drop in as many photos and PDFs as you like. If the photos share a watermark position, mark one and apply the same selection to all of them.' },

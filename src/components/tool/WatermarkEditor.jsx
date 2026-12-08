@@ -37,6 +37,25 @@ export function maskHasMarks(mask) {
   return false;
 }
 
+/** Display size for a w x h picture in the page (fits the width, ≤ 60% of the screen height). */
+export function useFitSize(boxRef, w, h) {
+  const [disp, setDisp] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || !w || !h) return undefined;
+    const fit = () => {
+      const k = Math.min(2, el.clientWidth / w, (window.innerHeight * 0.6) / h);
+      setDisp({ w: Math.max(1, Math.floor(w * k)), h: Math.max(1, Math.floor(h * k)) });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    window.addEventListener('resize', fit);
+    return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
+  }, [boxRef, w, h]);
+  return disp;
+}
+
 const TOOLS = [
   { value: 'brush', label: '🖌 Brush' },
   { value: 'wand', label: '✨ Click-select' },
@@ -45,23 +64,28 @@ const TOOLS = [
 const MAX_UNDO = 12;
 
 /**
- * Full-screen editor for what to remove on one photo. Red = will be removed.
+ * Mark what to remove, right on the photo in the page. Red = will be removed.
+ * The `mask` canvas is edited in place (it belongs to the caller).
  *
  * props:
  *  editCanvas  the photo in edit space (makeEditCanvas)
- *  mask        current mask canvas, same size (copied — not changed in place)
- *  otherCount  other photos in the batch (shows "use on all")
- *  onDone(maskCanvas, { toAll })   onClose()
+ *  mask        mask canvas, same size; opaque = remove
+ *  version     bump it after changing `mask` from outside (e.g. auto-detect) to redraw
+ *  detecting   text to show while the caller is auto-detecting
+ *  disabled    no editing (e.g. while the AI runs)
+ *  overlay     node laid over the photo (e.g. a progress spinner)
+ *  onChange(hasMarks)   after each edit by the user
  */
-const WatermarkEditor = ({ editCanvas, mask: initialMask, otherCount = 0, title = 'Mark the watermark', doneLabel = 'Done', onDone, onClose }) => {
+const WatermarkEditor = ({ editCanvas, mask, version = 0, detecting = null, disabled = false, overlay = null, onChange }) => {
   const w = editCanvas.width;
   const h = editCanvas.height;
   const viewRef = useRef(null); // shows the photo
   const overlayRef = useRef(null); // red selection on top
-  const maskRef = useRef(null);
   const undo = useRef([]);
   const redo = useRef([]);
   const drawing = useRef(null);
+  const boxRef = useRef(null);
+  const disp = useFitSize(boxRef, w, h);
 
   const [tool, setTool] = useState('brush');
   const shortSide = Math.min(w, h);
@@ -69,42 +93,32 @@ const WatermarkEditor = ({ editCanvas, mask: initialMask, otherCount = 0, title 
   const [tolerance, setTolerance] = useState(30);
   const [nearby, setNearby] = useState(true);
   const [cursor, setCursor] = useState(null);
-  const [busy, setBusy] = useState(null); // text while auto-detect runs
+  const [busy, setBusy] = useState(null); // text while our own auto-detect runs
   const [note, setNote] = useState(null);
   const [hasMarks, setHasMarks] = useState(false);
-  const [toAll, setToAll] = useState(false);
   const [, force] = useState(0);
-
-  // fit the photo into the space available (no upscaling past 2x)
-  const boxRef = useRef(null);
-  const [disp, setDisp] = useState({ w: 0, h: 0 });
-  useEffect(() => {
-    const el = boxRef.current;
-    if (!el) return undefined;
-    const fit = () => {
-      const k = Math.min(2, (el.clientWidth - 16) / w, (window.innerHeight * 0.6) / h);
-      setDisp({ w: Math.max(1, Math.floor(w * k)), h: Math.max(1, Math.floor(h * k)) });
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    window.addEventListener('resize', fit);
-    return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
-  }, [w, h]);
+  // auto-detect by the caller doesn't block: marking by hand meanwhile wins
+  const locked = disabled || !!busy;
 
   const redraw = useCallback(() => {
     const o = overlayRef.current;
     if (!o) return;
     const octx = o.getContext('2d');
     octx.clearRect(0, 0, w, h);
-    octx.drawImage(maskRef.current, 0, 0);
+    octx.drawImage(mask, 0, 0);
     octx.globalCompositeOperation = 'source-in';
     octx.fillStyle = 'rgba(239, 68, 68, 0.55)';
     octx.fillRect(0, 0, w, h);
     octx.globalCompositeOperation = 'source-over';
-    setHasMarks(maskHasMarks(maskRef.current));
-  }, [w, h]);
+  }, [w, h, mask]);
 
+  const changed = () => {
+    const has = maskHasMarks(mask);
+    setHasMarks(has);
+    onChange?.(has);
+  };
+
+  // new photo / new mask: draw it, forget the undo history
   useEffect(() => {
     const v = viewRef.current;
     v.width = w;
@@ -112,17 +126,41 @@ const WatermarkEditor = ({ editCanvas, mask: initialMask, otherCount = 0, title 
     v.getContext('2d').drawImage(editCanvas, 0, 0);
     overlayRef.current.width = w;
     overlayRef.current.height = h;
-    const m = blankMask(w, h);
-    if (initialMask) m.getContext('2d').drawImage(initialMask, 0, 0, w, h);
-    maskRef.current = m;
+    undo.current = [];
+    redo.current = [];
+    setNote(null);
     redraw();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editCanvas]);
+    setHasMarks(maskHasMarks(mask));
+  }, [editCanvas, mask]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Esc closes; Ctrl+Z / Ctrl+Y undo / redo
+  // the caller changed the mask (auto-detect, "use on all photos")
+  useEffect(() => {
+    redraw();
+    setHasMarks(maskHasMarks(mask));
+  }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const snapshot = () => {
+    undo.current.push(mask.getContext('2d').getImageData(0, 0, w, h));
+    if (undo.current.length > MAX_UNDO) undo.current.shift();
+    redo.current = [];
+    force((n) => n + 1);
+  };
+  const restore = (from, to) => {
+    if (locked || !from.current.length) return;
+    const ctx = mask.getContext('2d');
+    to.current.push(ctx.getImageData(0, 0, w, h));
+    ctx.putImageData(from.current.pop(), 0, 0);
+    redraw();
+    changed();
+    force((n) => n + 1);
+  };
+  const doUndo = () => restore(undo, redo);
+  const doRedo = () => restore(redo, undo);
+
+  // Ctrl+Z / Ctrl+Y undo / redo (not while typing somewhere)
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '') && e.target.type !== 'range') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); }
     };
@@ -130,30 +168,13 @@ const WatermarkEditor = ({ editCanvas, mask: initialMask, otherCount = 0, title 
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const snapshot = () => {
-    undo.current.push(maskRef.current.getContext('2d').getImageData(0, 0, w, h));
-    if (undo.current.length > MAX_UNDO) undo.current.shift();
-    redo.current = [];
-    force((n) => n + 1);
-  };
-  const restore = (from, to) => {
-    if (!from.current.length) return;
-    const ctx = maskRef.current.getContext('2d');
-    to.current.push(ctx.getImageData(0, 0, w, h));
-    ctx.putImageData(from.current.pop(), 0, 0);
-    redraw();
-    force((n) => n + 1);
-  };
-  const doUndo = () => restore(undo, redo);
-  const doRedo = () => restore(redo, undo);
-
   const toPoint = (e) => {
     const r = overlayRef.current.getBoundingClientRect();
     return { x: ((e.clientX - r.left) / r.width) * w, y: ((e.clientY - r.top) / r.height) * h };
   };
 
   const stroke = (p0, p1) => {
-    const ctx = maskRef.current.getContext('2d');
+    const ctx = mask.getContext('2d');
     ctx.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over';
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -168,15 +189,16 @@ const WatermarkEditor = ({ editCanvas, mask: initialMask, otherCount = 0, title 
   };
 
   const onDown = (e) => {
-    if (busy) return;
+    if (locked) return;
     e.preventDefault();
     const p = toPoint(e);
     if (tool === 'wand') {
       const sel = magicSelect(editCanvas, p.x, p.y, { tolerance, nearby });
       if (!sel) { setNote('That looks like part of the picture, not the watermark — click right on the watermark’s letters, lower the tolerance, or use the brush.'); return; }
       snapshot();
-      maskRef.current.getContext('2d').drawImage(sel, 0, 0);
+      mask.getContext('2d').drawImage(sel, 0, 0);
       redraw();
+      changed();
       setNote(null);
       return;
     }
@@ -193,7 +215,11 @@ const WatermarkEditor = ({ editCanvas, mask: initialMask, otherCount = 0, title 
     stroke(drawing.current, p);
     drawing.current = p;
   };
-  const onUp = () => { drawing.current = null; };
+  const onUp = () => {
+    if (!drawing.current) return;
+    drawing.current = null;
+    changed();
+  };
 
   const autoDetect = async () => {
     setBusy('Looking for text…');
@@ -204,9 +230,10 @@ const WatermarkEditor = ({ editCanvas, mask: initialMask, otherCount = 0, title 
         setNote('No text watermark found. Use Click-select on a logo, or paint over it with the brush.');
       } else {
         snapshot();
-        paintTextMarks(editCanvas, boxes, maskRef.current);
+        paintTextMarks(editCanvas, boxes, mask);
         redraw();
-        setNote(`Found ${boxes.length} word${boxes.length === 1 ? '' : 's'}: ${boxes.slice(0, 6).map((b) => `“${b.text}”`).join(', ')}${boxes.length > 6 ? '…' : ''}. Erase anything that isn’t the watermark.`);
+        changed();
+        setNote(`Found watermark text in ${boxes.length} place${boxes.length === 1 ? '' : 's'}. Erase anything that isn’t the watermark.`);
       }
     } catch (e) {
       setNote(e.message || 'Auto-detect failed — mark the watermark by hand.');
@@ -216,92 +243,73 @@ const WatermarkEditor = ({ editCanvas, mask: initialMask, otherCount = 0, title 
   };
 
   const clear = () => {
+    if (locked) return;
     snapshot();
-    maskRef.current.getContext('2d').clearRect(0, 0, w, h);
+    mask.getContext('2d').clearRect(0, 0, w, h);
     redraw();
+    changed();
   };
 
-  const showCursor = cursor && tool !== 'wand';
+  const showCursor = cursor && tool !== 'wand' && !locked;
   const btn = 'px-2.5 py-1.5 rounded-lg text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-40';
+  const status = detecting || busy;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-2 sm:p-4" onClick={onClose}>
-      <div className="bg-white dark:bg-gray-800 rounded-2xl p-3 sm:p-4 w-full max-w-5xl max-h-[96vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-semibold text-gray-900 dark:text-white">{title}</h3>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">✕</button>
-        </div>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 mb-2">
-          Everything in <span className="font-semibold text-red-500">red</span> will be removed and rebuilt by AI from the picture around it.
-        </p>
+    <div className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,330px)_minmax(0,1fr)] sm:items-center">
+        <Segmented options={TOOLS} value={tool} onChange={setTool} />
+        {tool === 'wand' ? (
+          <div className="space-y-1">
+            <RangeSlider label="Colour tolerance" value={tolerance} min={5} max={80} onChange={setTolerance} suffix="%" />
+            <label className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+              <input type="checkbox" checked={nearby} onChange={(e) => setNearby(e.target.checked)} className="accent-purple-600" />
+              Take every letter of the word
+            </label>
+          </div>
+        ) : (
+          <RangeSlider label={tool === 'erase' ? 'Eraser size' : 'Brush size'} value={brush} min={2} max={Math.max(40, Math.round(shortSide * 0.15))} onChange={setBrush} suffix="px" />
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={autoDetect} disabled={locked} className={`${btn} !bg-purple-600 !text-white hover:!bg-purple-700`}>
+          🔎 Auto-detect text
+        </button>
+        <button type="button" onClick={doUndo} disabled={locked || !undo.current.length} className={btn} title="Undo (Ctrl+Z)">↶ Undo</button>
+        <button type="button" onClick={doRedo} disabled={locked || !redo.current.length} className={btn} title="Redo (Ctrl+Y)">↷ Redo</button>
+        <button type="button" onClick={clear} disabled={locked || !hasMarks} className={btn}>Clear</button>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2 mb-2">
-          <div className="w-full sm:w-auto sm:min-w-[330px]"><Segmented options={TOOLS} value={tool} onChange={setTool} /></div>
-          <button type="button" onClick={autoDetect} disabled={!!busy} className={`${btn} !bg-purple-600 !text-white hover:!bg-purple-700`}>
-            {busy || '🔎 Auto-detect text'}
-          </button>
-          <button type="button" onClick={doUndo} disabled={!undo.current.length} className={btn} title="Undo (Ctrl+Z)">↶ Undo</button>
-          <button type="button" onClick={doRedo} disabled={!redo.current.length} className={btn} title="Redo (Ctrl+Y)">↷ Redo</button>
-          <button type="button" onClick={clear} disabled={!hasMarks} className={btn}>Clear</button>
-        </div>
-
-        <div ref={boxRef} className="flex items-center justify-center bg-gray-100 dark:bg-gray-900 rounded-lg p-2 overflow-hidden">
-          <div className="relative" style={{ width: disp.w, height: disp.h }}>
-            <canvas ref={viewRef} className="absolute inset-0 w-full h-full rounded" />
-            <canvas
-              ref={overlayRef}
-              className="absolute inset-0 w-full h-full touch-none"
-              style={{ cursor: tool === 'wand' ? 'crosshair' : 'none' }}
-              onPointerDown={onDown}
-              onPointerMove={onMove}
-              onPointerUp={onUp}
-              onPointerCancel={onUp}
-              onPointerLeave={() => { setCursor(null); onUp(); }}
+      <div ref={boxRef} className="w-full flex justify-center">
+        <div className="relative rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-900" style={{ width: disp.w || '100%', height: disp.h || 240 }}>
+          <canvas ref={viewRef} className="absolute inset-0 w-full h-full" />
+          <canvas
+            ref={overlayRef}
+            className="absolute inset-0 w-full h-full touch-none"
+            style={{ cursor: locked ? 'default' : tool === 'wand' ? 'crosshair' : 'none' }}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onPointerCancel={onUp}
+            onPointerLeave={() => { setCursor(null); onUp(); }}
+          />
+          {showCursor && (
+            <div
+              className={`pointer-events-none absolute rounded-full border-2 -translate-x-1/2 -translate-y-1/2 ${tool === 'erase' ? 'border-sky-400' : 'border-red-500'}`}
+              style={{ left: cursor.x, top: cursor.y, width: Math.max(6, brush * 2 * cursor.k), height: Math.max(6, brush * 2 * cursor.k) }}
             />
-            {showCursor && (
-              <div
-                className={`pointer-events-none absolute rounded-full border-2 -translate-x-1/2 -translate-y-1/2 ${tool === 'erase' ? 'border-sky-400' : 'border-red-500'}`}
-                style={{ left: cursor.x, top: cursor.y, width: Math.max(6, brush * 2 * cursor.k), height: Math.max(6, brush * 2 * cursor.k) }}
-              />
-            )}
-          </div>
-        </div>
-
-        {note && <p className="mt-2 text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-900/50 rounded-lg px-3 py-2">{note}</p>}
-
-        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-          {tool === 'wand' ? (
-            <div className="space-y-1.5">
-              <RangeSlider label="Colour tolerance" value={tolerance} min={5} max={80} onChange={setTolerance} suffix="%" />
-              <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-                <input type="checkbox" checked={nearby} onChange={(e) => setNearby(e.target.checked)} className="accent-purple-600" />
-                Also take the same colour close by (all letters of a word)
-              </label>
-            </div>
-          ) : (
-            <RangeSlider label={tool === 'erase' ? 'Eraser size' : 'Brush size'} value={brush} min={2} max={Math.max(40, Math.round(shortSide * 0.15))} onChange={setBrush} suffix="px" />
           )}
-          <div className="flex flex-col gap-2">
-            {otherCount > 0 && (
-              <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-                <input type="checkbox" checked={toAll} onChange={(e) => setToAll(e.target.checked)} className="accent-purple-600" />
-                Use this same selection on the other {otherCount} photo{otherCount === 1 ? '' : 's'} (watermark in the same place)
-              </label>
-            )}
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => onDone(maskRef.current, { toAll })}
-                disabled={!hasMarks || !!busy}
-                className="flex-1 py-2 rounded-lg bg-gradient-to-r from-purple-600 to-pink-600 text-white font-semibold hover:opacity-95 disabled:opacity-50"
-              >
-                {doneLabel}
-              </button>
-              <button type="button" onClick={onClose} className="py-2 px-3 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-sm">Cancel</button>
+          {status && !overlay && (
+            <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 flex items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white whitespace-nowrap">
+              <span className="h-3 w-3 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+              {status}
             </div>
-          </div>
+          )}
+          {overlay}
         </div>
       </div>
+
+      {note && <p className="text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-900/50 rounded-lg px-3 py-2">{note}</p>}
+
     </div>
   );
 };
