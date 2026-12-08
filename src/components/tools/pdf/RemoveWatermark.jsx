@@ -14,6 +14,7 @@ import { findWatermarkCandidates } from '../../../lib/watermarkDetect';
 import { loadImageFromFile, outExt, mimeFor } from '../../../lib/imageResize';
 import { removeMarked, serverInpaintAvailable, preloadInpaintModel } from '../../../lib/aiInpaint';
 import { findTextMarks, paintTextMarks } from '../../../lib/watermarkFind';
+import { isDocumentLike, findDocWatermark, markedColor, liftDocWatermark } from '../../../lib/docWatermark';
 import { consumePdfHandoff } from '../../../lib/pdfHandoff';
 import { consumeHandoff } from '../../../lib/imageHandoff';
 
@@ -184,7 +185,12 @@ const RemoveWatermark = () => {
     try {
       const img = await loadImageFromFile(job.file);
       editCanvas = makeEditCanvas(img);
+      // a page / scan / screenshot of a document: its watermark (DRAFT,
+      // CONFIDENTIAL, a logo stamp…) is lifted off so the text under it stays
+      const doc = isDocumentLike(editCanvas);
       patchJob(job.id, {
+        doc,
+        method: doc ? 'doc' : 'ai',
         img,
         origEdit: editCanvas,
         editCanvas,
@@ -205,7 +211,27 @@ const RemoveWatermark = () => {
     detectQueue = detectQueue.then(async () => {
       if (!untouched(jobsRef.current.find((j) => j.id === job.id))) { patchJob(job.id, { detecting: false }); return; }
       try {
-        const { boxes } = await findTextMarks(editCanvas);
+        const docPage = isDocumentLike(editCanvas);
+        if (docPage) {
+          // reading a page with OCR would mark all of its real text — look for
+          // the stamp instead (one colour, thick strokes, behind / over the text)
+          await new Promise((res) => { setTimeout(res, 30); });
+          const hit = findDocWatermark(editCanvas, editCanvas.width, editCanvas.height);
+          const now = jobsRef.current.find((j) => j.id === job.id);
+          if (!untouched(now)) { patchJob(job.id, { detecting: false }); return; }
+          if (hit) {
+            const ctx = now.mask.getContext('2d');
+            ctx.clearRect(0, 0, now.mask.width, now.mask.height);
+            ctx.drawImage(hit.mask, 0, 0);
+            patchJob(job.id, (j) => ({
+              found: 1, marked: true, docColor: hit.color, paper: hit.paper, detecting: false, maskVersion: (j.maskVersion || 0) + 1,
+            }));
+            return;
+          }
+        }
+        let { boxes } = await findTextMarks(editCanvas);
+        // on a page, lots of words = the document's own text, not a watermark
+        if (docPage && boxes.length > 3) boxes = [];
         const now = jobsRef.current.find((j) => j.id === job.id);
         if (!untouched(now)) { patchJob(job.id, { detecting: false }); return; }
         if (boxes.length) {
@@ -264,7 +290,7 @@ const RemoveWatermark = () => {
   const active = imageJobs.find((j) => j.id === activeId) || imageJobs[0] || null;
   const showsResult = (j) => !!j.result && !j.touch;
 
-  const onMaskChange = (id, has) => patchJob(id, { marked: has, userMarked: true });
+  const onMaskChange = (id, has) => patchJob(id, { marked: has, userMarked: true, nudge: false });
 
   /* ------------------------------------------------------------ photos */
 
@@ -275,17 +301,35 @@ const RemoveWatermark = () => {
     return removeMarked(source, maskCopy(editMask, W, H), { engine: engineRef.current, onStatus });
   };
 
+  // Documents: take the stamp's colour back out of the marked area, so the
+  // text under it is kept (an AI repaint would rebuild that text as mush).
+  const liftDoc = async (job) => {
+    const picked = markedColor(job.editCanvas, job.mask);
+    const color = (job.userMarked || job.touch ? picked.color : null) || job.docColor || picked.color;
+    if (!color) return null;
+    await new Promise((res) => { setTimeout(res, 40); }); // let the overlay paint
+    return liftDocWatermark(job.source, job.mask, color, job.paper || picked.paper);
+  };
+
   const runPhoto = async (id, label = '') => {
     const job = jobsRef.current.find((j) => j.id === id);
-    if (!job || !job.marked || job.processing) return false;
+    if (!job || job.processing) return false;
+    if (!job.marked) { patchJob(id, { nudge: true }); return false; }
     setError(null);
-    patchJob(id, { processing: { pct: 0, stage: 'Starting…' } });
+    patchJob(id, { processing: { pct: 0, stage: 'Starting…' }, nudge: false });
     try {
-      const canvas = await cleanPhoto(job.source, job.mask, (s) => patchJob(id, {
-        processing: s.phase === 'model'
-          ? { pct: 0, stage: `Loading the AI model (first time only)… ${Math.round((s.pct || 0) * 100)}%` }
-          : { pct: (s.pct || 0) * 100, stage: `${label}Rebuilding area ${s.step || 1} of ${s.steps || 1}` },
-      }));
+      let canvas = null;
+      if (job.doc && job.method === 'doc') {
+        patchJob(id, { processing: { pct: 50, stage: `${label}Lifting the watermark off the page…` } });
+        canvas = await liftDoc(job);
+      }
+      if (!canvas) {
+        canvas = await cleanPhoto(job.source, job.mask, (s) => patchJob(id, {
+          processing: s.phase === 'model'
+            ? { pct: 0, stage: `Loading the AI model (first time only)… ${Math.round((s.pct || 0) * 100)}%` }
+            : { pct: (s.pct || 0) * 100, stage: `${label}Rebuilding area ${s.step || 1} of ${s.steps || 1}` },
+        }));
+      }
       const fmt = baseImageFormat(job.file.type);
       const blob = await toBlob(canvas, mimeFor(fmt), 0.95);
       const url = URL.createObjectURL(blob);
@@ -434,9 +478,22 @@ const RemoveWatermark = () => {
     if (j.processing) hint = null;
     else if (j.touch) hint = j.marked ? 'Red = what will be removed from the cleaned photo.' : 'Paint over (or click) what’s left of the watermark.';
     else if (j.detecting && !j.userMarked) hint = 'Finding the watermark… you can start marking meanwhile.';
-    else if (j.marked && !j.userMarked) hint = '✓ Watermark text found and marked in red. Check it, then press Remove watermark.';
-    else if (j.marked) hint = 'Red = what will be removed. The AI rebuilds the picture behind it.';
-    else hint = `${j.detectError || 'No text watermark found.'} Click the watermark with ✨ Click-select, or paint over it with the brush.`;
+    else if (j.nudge && !j.marked) hint = 'First mark the watermark: click it with ✨ Click-select, or paint over it with the 🖌 brush.';
+    else if (j.marked && !j.userMarked) {
+      hint = j.doc
+        ? '✓ Watermark found on the page and marked in red. Press Remove watermark — the text under it is kept.'
+        : '✓ Watermark text found and marked in red. Check it, then press Remove watermark.';
+    } else if (j.marked) {
+      hint = j.doc && j.method === 'doc'
+        ? 'Red = the watermark to lift off. Text under it is kept.'
+        : 'Red = what will be removed. The AI rebuilds the picture behind it.';
+    } else {
+      const why = j.found ? '' : `${j.detectError || (j.doc ? 'No watermark found automatically.' : 'No text watermark found.')} `;
+      hint = `${why}Click the watermark with ✨ Click-select, or paint over it with the brush.`;
+    }
+    const hintTone = j.nudge && !j.marked
+      ? 'text-amber-600 dark:text-amber-400 font-medium'
+      : j.marked && !j.userMarked && !j.touch ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400';
     return (
       <div className="space-y-3">
         <WatermarkEditor
@@ -446,11 +503,12 @@ const RemoveWatermark = () => {
           version={j.maskVersion}
           detecting={j.detecting && !j.userMarked ? 'Finding the watermark…' : null}
           disabled={!!j.processing || batchBusy}
+          doc={!!j.doc}
           overlay={j.processing ? <WorkingOverlay p={j.processing} /> : null}
           onChange={(has) => onMaskChange(j.id, has)}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => runPhoto(j.id)} disabled={!j.marked || !!j.processing || batchBusy} className={btnPrimary}>
+          <button type="button" onClick={() => runPhoto(j.id)} disabled={!!j.processing || batchBusy} className={btnPrimary}>
             {j.processing ? 'Removing…' : j.touch ? '✨ Remove again' : '✨ Remove watermark'}
           </button>
           {j.touch && !j.processing && (
@@ -461,10 +519,19 @@ const RemoveWatermark = () => {
               Use this selection on all {imageJobs.length} photos
             </button>
           )}
+          {j.doc && !j.processing && (
+            <div className="ml-auto flex items-center gap-2">
+              <span className="text-xs text-gray-500 dark:text-gray-400">Method</span>
+              <Segmented
+                className="!w-auto whitespace-nowrap"
+                options={[{ value: 'doc', label: 'Keep text' }, { value: 'ai', label: 'AI repaint' }]}
+                value={j.method}
+                onChange={(v) => patchJob(j.id, { method: v })}
+              />
+            </div>
+          )}
         </div>
-        {hint && (
-          <p className={`text-xs ${j.marked && !j.userMarked && !j.touch ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400'}`}>{hint}</p>
-        )}
+        {hint && <p className={`text-xs ${hintTone}`}>{hint}</p>}
       </div>
     );
   };
@@ -490,7 +557,7 @@ const RemoveWatermark = () => {
             </div>
             {imageJobs.length > 0 && (
               <ol className="list-decimal pl-4 space-y-1 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                <li>Text watermarks are found and marked in <span className="font-semibold text-red-500">red</span> for you.</li>
+                <li>Text watermarks and document stamps (DRAFT, CONFIDENTIAL…) are found and marked in <span className="font-semibold text-red-500">red</span> for you.</li>
                 <li>Fix it on the photo: ✨ Click-select a logo, 🖌 brush, or ⌫ erase.</li>
                 <li>Press <strong className="text-gray-700 dark:text-gray-200">Remove watermark</strong>, drag the line to compare, and download.</li>
               </ol>

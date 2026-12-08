@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import RangeSlider from './RangeSlider';
 import Segmented from './Segmented';
 import { findTextMarks, paintTextMarks, magicSelect } from '../../lib/watermarkFind';
+import { findDocWatermark } from '../../lib/docWatermark';
 
 // Selections are drawn on a copy of the photo at most this big; the mask is
 // scaled up to the full photo when the watermark is removed.
@@ -76,7 +77,9 @@ const MAX_UNDO = 12;
  *  overlay     node laid over the photo (e.g. a progress spinner)
  *  onChange(hasMarks)   after each edit by the user
  */
-const WatermarkEditor = ({ editCanvas, mask, version = 0, detecting = null, disabled = false, overlay = null, onChange }) => {
+const WatermarkEditor = ({
+  editCanvas, mask, version = 0, detecting = null, disabled = false, overlay = null, doc = false, onChange,
+}) => {
   const w = editCanvas.width;
   const h = editCanvas.height;
   const viewRef = useRef(null); // shows the photo
@@ -193,7 +196,10 @@ const WatermarkEditor = ({ editCanvas, mask, version = 0, detecting = null, disa
     e.preventDefault();
     const p = toPoint(e);
     if (tool === 'wand') {
-      const sel = magicSelect(editCanvas, p.x, p.y, { tolerance, nearby });
+      // on a document page: the whole stamp in the clicked colour (its letters
+      // are broken up by the text running through them)
+      const stamp = doc ? findDocWatermark(editCanvas, w, h, { at: p }) : null;
+      const sel = stamp?.mask || magicSelect(editCanvas, p.x, p.y, { tolerance, nearby: nearby && !doc });
       if (!sel) { setNote('That looks like part of the picture, not the watermark — click right on the watermark’s letters, lower the tolerance, or use the brush.'); return; }
       snapshot();
       mask.getContext('2d').drawImage(sel, 0, 0);
@@ -222,9 +228,23 @@ const WatermarkEditor = ({ editCanvas, mask, version = 0, detecting = null, disa
   };
 
   const autoDetect = async () => {
-    setBusy('Looking for text…');
+    setBusy(doc ? 'Looking for the watermark…' : 'Looking for text…');
     setNote(null);
     try {
+      if (doc) {
+        await new Promise((res) => { setTimeout(res, 30); });
+        const hit = findDocWatermark(editCanvas, w, h);
+        if (!hit) {
+          setNote('No watermark found on this page. Click it with Click-select, or paint over it with the brush.');
+        } else {
+          snapshot();
+          mask.getContext('2d').drawImage(hit.mask, 0, 0);
+          redraw();
+          changed();
+          setNote('Watermark found and marked in red. Erase anything that isn’t part of it.');
+        }
+        return;
+      }
       const { boxes } = await findTextMarks(editCanvas, (p) => setBusy(`Looking for text… ${Math.round(p * 100)}%`));
       if (!boxes.length) {
         setNote('No text watermark found. Use Click-select on a logo, or paint over it with the brush.');
@@ -261,10 +281,14 @@ const WatermarkEditor = ({ editCanvas, mask, version = 0, detecting = null, disa
         {tool === 'wand' ? (
           <div className="space-y-1">
             <RangeSlider label="Colour tolerance" value={tolerance} min={5} max={80} onChange={setTolerance} suffix="%" />
-            <label className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
-              <input type="checkbox" checked={nearby} onChange={(e) => setNearby(e.target.checked)} className="accent-purple-600" />
-              Take every letter of the word
-            </label>
+            {doc ? (
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">Click the watermark — all of it in that colour is picked up.</p>
+            ) : (
+              <label className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+                <input type="checkbox" checked={nearby} onChange={(e) => setNearby(e.target.checked)} className="accent-purple-600" />
+                Take every letter of the word
+              </label>
+            )}
           </div>
         ) : (
           <RangeSlider label={tool === 'erase' ? 'Eraser size' : 'Brush size'} value={brush} min={2} max={Math.max(40, Math.round(shortSide * 0.15))} onChange={setBrush} suffix="px" />
@@ -272,7 +296,7 @@ const WatermarkEditor = ({ editCanvas, mask, version = 0, detecting = null, disa
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={autoDetect} disabled={locked} className={`${btn} !bg-purple-600 !text-white hover:!bg-purple-700`}>
-          🔎 Auto-detect text
+          {doc ? '🔎 Auto-detect' : '🔎 Auto-detect text'}
         </button>
         <button type="button" onClick={doUndo} disabled={locked || !undo.current.length} className={btn} title="Undo (Ctrl+Z)">↶ Undo</button>
         <button type="button" onClick={doRedo} disabled={locked || !redo.current.length} className={btn} title="Redo (Ctrl+Y)">↷ Redo</button>
