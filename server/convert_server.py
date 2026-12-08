@@ -110,6 +110,15 @@ except Exception:  # noqa: BLE001
     HAS_INPAINT = False
 
 try:
+    # Automatic watermark removal: detector (watermark_detect.py) + un-blend/LaMa (watermark_auto.py)
+    import watermark_auto as _wm_auto
+
+    HAS_WM_AUTO = HAS_UPSCALE and HAS_INPAINT and _wm_auto.available()
+except Exception:  # noqa: BLE001
+    _wm_auto = None
+    HAS_WM_AUTO = False
+
+try:
     from pdf2docx import Converter as _Pdf2DocxConverter  # noqa: N814
 
     HAS_PDF2DOCX = True
@@ -925,6 +934,7 @@ def health():
             "fill_sign": HAS_COMPRESS,
             "upscale": HAS_UPSCALE,
             "inpaint": HAS_INPAINT,
+            "watermark_auto": HAS_WM_AUTO,
         }
     )
 
@@ -1500,6 +1510,148 @@ def image_upscale_cancel(job_id):
     return jsonify({"ok": True})
 
 
+# --------------------------------------------------------------------------- #
+#  Remove Watermark — fully automatic (photos)
+#
+#  POST   /image/watermark/auto               file -> 202 { job }
+#  GET    /image/watermark/auto/<job>         -> { state, progress, message, found, ... }
+#  GET    /image/watermark/auto/<job>/mask    -> PNG, white = what was changed
+#  GET    /image/watermark/auto/<job>/result  -> the cleaned image (job then deleted)
+#  DELETE /image/watermark/auto/<job>         -> cancel
+#
+#  Same job machinery as the upscaler (status on disk, one AI job at a time).
+#  When nothing is found the job ends with found=false and no result, and the
+#  page lets the user mark the watermark by hand.
+# --------------------------------------------------------------------------- #
+
+WM_MAX_INPUT_PX = 40_000_000
+
+
+def _run_wm_job(job_id, img, alpha_ch, fmt, meta):
+    cancelled = lambda: os.path.exists(_job_file(job_id, "cancel"))  # noqa: E731
+    try:
+        with _UPSCALE_SLOT:
+            if cancelled():
+                raise RuntimeError("cancelled")
+            started = time.time()
+            last = [-1.0]
+
+            def progress(p, message=""):
+                if cancelled():
+                    raise RuntimeError("cancelled")
+                if p - last[0] >= 0.02 or p >= 1:
+                    last[0] = p
+                    _write_status(job_id, **{**meta, "state": "running", "progress": round(p, 3),
+                                             "message": message, "started": started})
+
+            progress(0, "Finding the watermark…")
+            out, mask = _wm_auto.clean(img, progress=progress)
+            if out is None:
+                _write_status(job_id, **{**meta, "state": "done", "progress": 1, "found": False,
+                                         "seconds": round(time.time() - started, 1)})
+                return
+            if alpha_ch is not None:
+                out = _cv2.merge([*_cv2.split(out), alpha_ch])
+            ext, params, mime = {
+                "jpg": (".jpg", [_cv2.IMWRITE_JPEG_QUALITY, 95], "image/jpeg"),
+                "webp": (".webp", [_cv2.IMWRITE_WEBP_QUALITY, 95], "image/webp"),
+                "png": (".png", [_cv2.IMWRITE_PNG_COMPRESSION, 3], "image/png"),
+            }[fmt]
+            ok, buf = _cv2.imencode(ext, out, params)
+            ok2, mbuf = _cv2.imencode(".png", mask)
+            if not (ok and ok2):
+                raise RuntimeError("Could not encode the result.")
+            with open(_job_file(job_id, "mask.png"), "wb") as fh:
+                fh.write(mbuf.tobytes())
+            with open(_job_file(job_id, "result" + ext), "wb") as fh:
+                fh.write(buf.tobytes())
+            _write_status(job_id, **{
+                **meta, "state": "done", "progress": 1, "found": True, "ext": ext, "mime": mime,
+                "seconds": round(time.time() - started, 1),
+            })
+    except Exception as exc:  # noqa: BLE001
+        msg = str(exc) or "Watermark removal failed."
+        _write_status(job_id, **{**meta, "state": "cancelled" if msg == "cancelled" else "error", "error": msg})
+
+
+@app.post("/image/watermark/auto")
+def image_watermark_auto():
+    if not HAS_WM_AUTO:
+        return jsonify({"error": "Automatic watermark removal is not installed on the server."}), 503
+    if "file" not in request.files:
+        return jsonify({"error": "No image provided (expected multipart field 'file')."}), 400
+    import numpy as np  # noqa: PLC0415
+
+    try:
+        im = _UpImage.open(io.BytesIO(request.files["file"].read()))
+        if im.width * im.height > WM_MAX_INPUT_PX:
+            return jsonify({"error": "This image is too large (over 40 megapixels)."}), 413
+        src_format = (im.format or "").upper()
+        im = _UpImageOps.exif_transpose(im)
+        has_alpha = im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info)
+        im = im.convert("RGBA" if has_alpha else "RGB")
+        arr = np.asarray(im)
+        img = _cv2.cvtColor(arr[:, :, :3], _cv2.COLOR_RGB2BGR)
+        alpha_ch = np.ascontiguousarray(arr[:, :, 3]) if has_alpha else None
+    except Exception:  # noqa: BLE001
+        return jsonify({"error": "This file couldn't be read as an image (JPG, PNG or WebP)."}), 415
+
+    fmt = "png" if has_alpha or src_format in ("PNG", "BMP", "TIFF", "GIF") else ("webp" if src_format == "WEBP" else "jpg")
+    h, w = img.shape[:2]
+    meta = {"width": w, "height": h}
+    os.makedirs(UPSCALE_DIR, exist_ok=True)
+    _cleanup_upscale_jobs()
+    job_id = uuid.uuid4().hex
+    os.makedirs(os.path.join(UPSCALE_DIR, job_id))
+    _write_status(job_id, state="queued", progress=0, **meta)
+    threading.Thread(target=_run_wm_job, args=(job_id, img, alpha_ch, fmt, meta), daemon=True).start()
+    return jsonify({"job": job_id, **meta}), 202
+
+
+@app.get("/image/watermark/auto/<job_id>")
+def image_watermark_auto_status(job_id):
+    return image_upscale_status(job_id)
+
+
+@app.get("/image/watermark/auto/<job_id>/mask")
+def image_watermark_auto_mask(job_id):
+    if not _JOB_RE.match(job_id):
+        return jsonify({"error": "Unknown job."}), 404
+    try:
+        with open(_job_file(job_id, "mask.png"), "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return jsonify({"error": "No mask for this job."}), 404
+    return send_bytes(data, "mask.png", "image/png")
+
+
+@app.get("/image/watermark/auto/<job_id>/result")
+def image_watermark_auto_result(job_id):
+    if not _JOB_RE.match(job_id):
+        return jsonify({"error": "Unknown job."}), 404
+    status = _read_status(job_id)
+    if not status or status.get("state") != "done" or not status.get("found"):
+        return jsonify({"error": "The result isn't ready."}), 409
+    try:
+        with open(_job_file(job_id, "result" + status["ext"]), "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return jsonify({"error": "This job has expired — please start again."}), 404
+    shutil.rmtree(os.path.join(UPSCALE_DIR, job_id), ignore_errors=True)  # nothing kept
+    return send_bytes(data, "no-watermark" + status["ext"], status["mime"])
+
+
+@app.delete("/image/watermark/auto/<job_id>")
+def image_watermark_auto_cancel(job_id):
+    if _JOB_RE.match(job_id) and os.path.isdir(os.path.join(UPSCALE_DIR, job_id)):
+        if (_read_status(job_id) or {}).get("state") in ("done", "error", "cancelled"):
+            shutil.rmtree(os.path.join(UPSCALE_DIR, job_id), ignore_errors=True)
+        else:
+            with open(_job_file(job_id, "cancel"), "w", encoding="utf-8") as fh:
+                fh.write("1")
+    return jsonify({"ok": True})
+
+
 # One LaMa run at a time per worker process: it uses both CPU threads for ~5 s.
 _inpaint_sem = threading.Semaphore(1)
 INPAINT_MAX_SIDE = 2048
@@ -1561,5 +1713,6 @@ if __name__ == "__main__":
     print(f"openpyxl    : {'ok' if HAS_XLSX else 'NOT INSTALLED'}")
     print(f"AI upscale  : {'ok' if HAS_UPSCALE else 'NOT AVAILABLE (models/realesr-general-x4v3.onnx + opencv)'}")
     print(f"AI inpaint  : {'ok' if HAS_INPAINT else 'NOT AVAILABLE (models/lama_fp32.onnx + onnxruntime — run fetch_inpaint_model.py)'}")
+    print(f"AI watermark: {'ok' if HAS_WM_AUTO else 'NOT AVAILABLE (run fetch_watermark_models.py)'}")
     # localhost only, no debugger — this process shells out to converters.
     app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)

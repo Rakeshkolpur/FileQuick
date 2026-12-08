@@ -38,12 +38,17 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt gunicorn
 
-COPY convert_server.py upscale_engine.py inpaint_engine.py fetch_inpaint_model.py fq_pdf2word.py fq_fonts.py fq_ocr.py ./
+COPY convert_server.py upscale_engine.py inpaint_engine.py fetch_inpaint_model.py fq_pdf2word.py fq_fonts.py fq_ocr.py \
+     watermark_detect.py watermark_auto.py fetch_watermark_models.py ./
 # AI upscaler model (Real-ESRGAN general-x4v3, built by tools/make_upscale_model.py)
 COPY models ./models
 # AI watermark removal model (LaMa, 208 MB — too big for git): downloaded and
 # checksum-verified here. Kept in its own layer so rebuilds reuse it.
 RUN python fetch_inpaint_model.py
+# Automatic watermark finder (Florence-2, MIT, ~590 MB). Build with
+# --build-arg WM_YOLO=1 to also fetch the faster YOLO detector (AGPL-3.0).
+ARG WM_YOLO=0
+RUN FQ_FETCH_WM_YOLO=$WM_YOLO python fetch_watermark_models.py
 
 # Map Word font names (Bookman, Century Gothic, Palatino …) to the look-alikes above.
 COPY fonts-aliases.conf /etc/fonts/conf.d/60-filequik-aliases.conf

@@ -14,6 +14,7 @@ import { findWatermarkCandidates } from '../../../lib/watermarkDetect';
 import { loadImageFromFile, outExt, mimeFor } from '../../../lib/imageResize';
 import { removeMarked, serverInpaintAvailable, preloadInpaintModel } from '../../../lib/aiInpaint';
 import { findTextMarks, paintTextMarks } from '../../../lib/watermarkFind';
+import { autoRemoveAvailable, autoRemove } from '../../../lib/watermarkAuto';
 import { isDocumentLike, findDocWatermark, markedColor, liftDocWatermark } from '../../../lib/docWatermark';
 import { consumePdfHandoff } from '../../../lib/pdfHandoff';
 import { consumeHandoff } from '../../../lib/imageHandoff';
@@ -67,6 +68,8 @@ function revokeJob(j) {
 
 // Auto-detect runs one photo at a time (one OCR engine).
 let detectQueue = Promise.resolve();
+// Server auto-removal: one photo at a time too (the server runs one AI job at a time).
+let autoQueue = Promise.resolve();
 
 /**
  * Redact the chosen candidates from a PDF's bytes — for each occurrence,
@@ -141,13 +144,14 @@ const RemoveWatermark = () => {
   const [error, setError] = useState(null);
   const [engine, setEngine] = useState('fast'); // fast = in browser, hq = our server
   const [hqOk, setHqOk] = useState(null);
+  const [autoOk, setAutoOk] = useState(null); // server can find + remove by itself
   const addInputRef = useRef(null);
   const jobsRef = useRef(jobs);
   jobsRef.current = jobs;
   const engineRef = useRef(engine);
   engineRef.current = engine;
 
-  useEffect(() => { serverInpaintAvailable().then(setHqOk); }, []);
+  useEffect(() => { serverInpaintAvailable().then(setHqOk); autoRemoveAvailable().then(setAutoOk); }, []);
   // let go of the photo URLs when leaving the tool
   useEffect(() => () => jobsRef.current.forEach(revokeJob), []);
 
@@ -178,8 +182,10 @@ const RemoveWatermark = () => {
     }
   };
 
-  // Photos: show it straight away, then look for a text watermark and mark
-  // it in red, so the usual case is "drop the photo -> press Remove".
+  // Photos: show it straight away. If our server can, it finds and removes
+  // the watermark by itself (upload -> before/after -> download). Otherwise
+  // (offline, desktop app, document pages) look for a text watermark here and
+  // mark it in red, so the usual case is "drop the photo -> press Remove".
   const loadImageJob = async (job) => {
     let editCanvas;
     try {
@@ -200,13 +206,22 @@ const RemoveWatermark = () => {
         beforeUrl: URL.createObjectURL(job.file),
         thumb: markedThumb(editCanvas, null, 160),
         loading: false,
-        detecting: true,
       });
-      preloadInpaintModel();
     } catch (e) {
       patchJob(job.id, { loading: false, loadError: 'Could not read this image.' });
       return;
     }
+    if (!isDocumentLike(editCanvas) && await autoRemoveAvailable()) {
+      runAuto(job.id);
+      return;
+    }
+    preloadInpaintModel();
+    detectLocally(job.id, editCanvas);
+  };
+
+  const detectLocally = (id, editCanvas) => {
+    const job = { id };
+    patchJob(id, { detecting: true });
     const untouched = (j) => j && !j.userMarked && !j.result && !j.touch;
     detectQueue = detectQueue.then(async () => {
       if (!untouched(jobsRef.current.find((j) => j.id === job.id))) { patchJob(job.id, { detecting: false }); return; }
@@ -243,6 +258,60 @@ const RemoveWatermark = () => {
         }));
       } catch (e) {
         patchJob(job.id, { detecting: false, detectError: e.message || 'Auto-detect is unavailable right now.' });
+      }
+    });
+  };
+
+  // the server finds the watermark, removes it, and sends back the cleaned
+  // photo + what it changed (kept as the selection, to fix it by hand)
+  const runAuto = (id) => {
+    setError(null);
+    patchJob(id, { processing: { pct: 0, stage: 'Waiting…' }, autoMiss: false, nudge: false });
+    autoQueue = autoQueue.then(async () => {
+      const job = jobsRef.current.find((j) => j.id === id);
+      if (!job) return;
+      try {
+        const r = await autoRemove(job.file, {
+          onStatus: (st) => patchJob(id, {
+            processing: {
+              pct: st.phase === 'upload' ? st.pct * 5 : st.phase === 'ai' ? 5 + st.pct * 93 : st.phase === 'download' ? 99 : 0,
+              stage: st.stage,
+            },
+          }),
+        });
+        const now = jobsRef.current.find((j) => j.id === id);
+        if (!now) return;
+        if (!r.found) {
+          // trust the server's answer (the on-device text finder is weaker
+          // and would mark random words); the user can still mark it by hand
+          patchJob(id, { processing: null, autoMiss: true, found: 0 });
+          preloadInpaintModel();
+          return;
+        }
+        const ctx = now.mask.getContext('2d');
+        ctx.clearRect(0, 0, now.mask.width, now.mask.height);
+        ctx.drawImage(r.mask, 0, 0, now.mask.width, now.mask.height);
+        const ext = r.mime === 'image/png' ? 'png' : r.mime === 'image/webp' ? 'webp' : 'jpg';
+        const url = URL.createObjectURL(r.blob);
+        setJobs((prev) => prev.map((j) => {
+          if (j.id !== id) return j;
+          if (j.result?.url) URL.revokeObjectURL(j.result.url);
+          return {
+            ...j,
+            processing: null,
+            touch: false,
+            found: 1,
+            marked: true,
+            byServer: true,
+            maskVersion: (j.maskVersion || 0) + 1,
+            firstMask: maskCopy(now.mask, now.mask.width, now.mask.height),
+            result: { canvas: r.canvas, blob: r.blob, url, size: r.blob.size, name: toolFileName(j.file, 'remove-watermark', ext) },
+          };
+        }));
+      } catch (e) {
+        const now = jobsRef.current.find((j) => j.id === id);
+        patchJob(id, { processing: null, detectError: 'Automatic removal isn’t available right now.' });
+        if (now) { preloadInpaintModel(); detectLocally(id, now.origEdit); }
       }
     });
   };
@@ -460,7 +529,9 @@ const RemoveWatermark = () => {
             height={j.origEdit.height}
             alt={j.file.name}
           />
-          <p className="text-center text-xs text-gray-500 dark:text-gray-400">Drag the line to compare before and after.</p>
+          <p className="text-center text-xs text-gray-500 dark:text-gray-400">
+            {j.byServer && !j.userMarked ? 'Watermark found and removed automatically. ' : ''}Drag the line to compare before and after.
+          </p>
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button type="button" onClick={() => downloadBlob(j.result.blob, j.result.name)} className={btnPrimary}>
               ⬇ Download <span className="text-xs font-normal opacity-90">({formatBytes(j.result.size)})</span>
@@ -488,7 +559,7 @@ const RemoveWatermark = () => {
         ? 'Red = the watermark to lift off. Text under it is kept.'
         : 'Red = what will be removed. The AI rebuilds the picture behind it.';
     } else {
-      const why = j.found ? '' : `${j.detectError || (j.doc ? 'No watermark found automatically.' : 'No text watermark found.')} `;
+      const why = j.found ? '' : `${j.detectError || (j.autoMiss ? 'Our AI didn’t spot a watermark on this photo.' : j.doc ? 'No watermark found automatically.' : 'No text watermark found.')} `;
       hint = `${why}Click the watermark with ✨ Click-select, or paint over it with the brush.`;
     }
     const hintTone = j.nudge && !j.marked
@@ -513,6 +584,11 @@ const RemoveWatermark = () => {
           </button>
           {j.touch && !j.processing && (
             <button type="button" onClick={() => cancelTouch(j.id)} className={btnSecondary}>Cancel</button>
+          )}
+          {autoOk && !j.doc && !j.touch && !j.processing && (
+            <button type="button" onClick={() => runAuto(j.id)} disabled={batchBusy} className={btnSecondary} title="Let the AI find and remove the watermark by itself">
+              🤖 Find &amp; remove automatically
+            </button>
           )}
           {imageJobs.length > 1 && !j.touch && (
             <button type="button" onClick={() => applyToAll(j.id)} disabled={!j.marked || !!j.processing || batchBusy} className={btnSecondary}>
@@ -557,9 +633,19 @@ const RemoveWatermark = () => {
             </div>
             {imageJobs.length > 0 && (
               <ol className="list-decimal pl-4 space-y-1 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                <li>Text watermarks and document stamps (DRAFT, CONFIDENTIAL…) are found and marked in <span className="font-semibold text-red-500">red</span> for you.</li>
-                <li>Fix it on the photo: ✨ Click-select a logo, 🖌 brush, or ⌫ erase.</li>
-                <li>Press <strong className="text-gray-700 dark:text-gray-200">Remove watermark</strong>, drag the line to compare, and download.</li>
+                {autoOk ? (
+                  <>
+                    <li>Our AI finds the watermark (text, logos, tiled stamps) and removes it — nothing to do.</li>
+                    <li>Drag the line to compare before and after, then download.</li>
+                    <li>Something left? <strong className="text-gray-700 dark:text-gray-200">Touch up</strong> it with the brush, or <strong className="text-gray-700 dark:text-gray-200">Edit the selection</strong>.</li>
+                  </>
+                ) : (
+                  <>
+                    <li>Text watermarks and document stamps (DRAFT, CONFIDENTIAL…) are found and marked in <span className="font-semibold text-red-500">red</span> for you.</li>
+                    <li>Fix it on the photo: ✨ Click-select a logo, 🖌 brush, or ⌫ erase.</li>
+                    <li>Press <strong className="text-gray-700 dark:text-gray-200">Remove watermark</strong>, drag the line to compare, and download.</li>
+                  </>
+                )}
               </ol>
             )}
             {pdfJobs.length > 0 && (
@@ -571,7 +657,7 @@ const RemoveWatermark = () => {
           </section>
           {imageJobs.length > 0 && (
             <section className="pt-4 border-t border-gray-200 dark:border-gray-700 space-y-2">
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">AI quality</h3>
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{autoOk ? 'AI quality for touch-ups' : 'AI quality'}</h3>
               <Segmented
                 options={[{ value: 'fast', label: 'Fast' }, { value: 'hq', label: 'High quality' }]}
                 value={engine}
@@ -579,7 +665,7 @@ const RemoveWatermark = () => {
               />
               <p className="text-[11px] text-gray-400 dark:text-gray-500 leading-relaxed">
                 {engine === 'fast'
-                  ? 'Runs on your device — the photo is never uploaded. Great for text and logos.'
+                  ? (autoOk ? 'Marking and touch-ups run on your device. Great for text and logos.' : 'Runs on your device — the photo is never uploaded. Great for text and logos.')
                   : 'Our server’s bigger AI model: better at large areas and edges. Only the marked parts are sent, and deleted right after.'}
                 {hqOk === false && ' High quality isn’t available right now.'}
               </p>
@@ -650,7 +736,9 @@ const RemoveWatermark = () => {
             {photoStage(active)}
             <p className="text-[11px] text-gray-400 dark:text-gray-500">
               Only remove watermarks from photos you own or have permission to edit.
-              {engine === 'hq' ? ' High quality: only the marked areas are sent to our server and deleted straight after.' : ' Fast: everything happens on your device.'}
+              {autoOk && !active.doc
+                ? ' Automatic removal sends the photo to our server; it’s deleted as soon as the result is sent back.'
+                : engine === 'hq' ? ' High quality: only the marked areas are sent to our server and deleted straight after.' : ' Fast: everything happens on your device.'}
             </p>
           </div>
         )}

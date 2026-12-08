@@ -827,30 +827,30 @@ const toolSeo = {
   'remove-watermark': {
     seoTitle: 'Remove Watermark from Photo or PDF – Free AI Watermark Remover',
     seoDescription:
-      'Remove a watermark from a photo or PDF free. AI finds text watermarks for you and rebuilds the picture behind them; click-select logos, batch many photos, compare before/after.',
+      'Remove a watermark from a photo or PDF free. Upload and the AI finds the watermark — text, logos, tiled stamps — and removes it automatically. Compare before/after, then download.',
     h1: 'How to remove a watermark from a photo or a PDF',
     intro:
-      'Drop in photos or PDFs: text watermarks are found automatically, a logo is one click to select, and AI rebuilds the picture behind the mark. Batch several files and compare before and after.',
+      'Drop in a photo and the AI finds the watermark and removes it by itself — drag the line to compare before and after, then download. Missed a bit? Touch it up with a brush. PDFs and batches work too.',
     body: [
-      'For photos, the tool reads the picture the moment you add it and marks any watermark text it finds — "PREVIEW", "SAMPLE", a © credit line — in red. A logo or symbol is one click away: click it with Click-select and every letter of the same colour on that line is picked up, or use the brush and eraser for full control, with undo. An AI inpainting model then repaints the marked area from the picture around it, so the sky, water or skin behind the watermark comes back instead of a blurry patch.',
-      `There are two AI modes. Fast runs completely in your browser (the model downloads once, about 28 MB, and is cached) — the photo never leaves your device. High quality uses a bigger model on our server for large or busy areas; only the small crops around the marked parts are sent, processed and immediately discarded. If something is left over, "Touch up" lets you mark it and run the AI again, and the before/after slider shows exactly what changed.`,
+      'For photos, the work is automatic: a watermark detector finds the marks — "PREVIEW", "SAMPLE", a © credit line, a logo, a tiled pattern across the whole picture — and works out how see-through each one is. A see-through mark is mathematically un-blended, so the real detail underneath comes back instead of being invented; solid marks and soft letter edges are repainted by an AI inpainting model (LaMa) from the picture around them. A photo without a watermark is left untouched.',
+      `When it's done the photo turns into a before/after view — drag the line to check, then download. If something is left over, "Touch up" lets you brush it and run the AI again (Fast runs in your browser, High quality on our server), and "Edit the selection" shows exactly what was changed so you can add to it or erase from it. Document pages (DRAFT, CONFIDENTIAL stamps) use a separate mode that lifts the stamp off and keeps the text under it.`,
       'Several photos with the watermark in the same spot? Mark one and tick "use this selection on the other photos" to clean the whole batch in one go.',
       'For PDFs, the tool reads the text layer, finds any string that keeps showing up in the same place on page after page (the classic sign of a stamp rather than body text) and lists it for you to confirm. Tick the ones you want gone and each occurrence is covered in a colour matched to the page.',
       'Download each cleaned file or grab everything as a ZIP.',
     ],
     steps: [
       'Drop in one or more photos and/or PDFs.',
-      'Your photo opens right on the page with any watermark text already marked in red — click-select a logo or brush anything it missed, right on the photo.',
-      'Pick Fast (on your device) or High quality, then press "Remove watermark".',
-      'Drag the line across the before/after view to check it, touch up anything left, and download. Several files? Remove from all and grab a ZIP.',
+      'The AI finds the watermark and removes it automatically — no marking needed.',
+      'Drag the line across the before/after view to check the result.',
+      'Anything left? Touch it up with the brush. Then download — several files come as a ZIP.',
     ],
     faqs: [
-      { q: 'How does the AI remove a watermark from a photo?', a: 'The marked pixels are treated as missing and an inpainting model (MI-GAN in Fast mode, LaMa in High quality) paints them back in from the surrounding picture — continuing textures, edges and colours. Only the marked area changes; the rest of the photo stays exactly as it was.' },
-      { q: 'Is my photo uploaded?', a: 'In Fast mode, no — the AI runs in your browser. In High quality mode only the small crops around the marked areas are sent to our server, processed and deleted straight away; nothing is stored. PDFs are always processed in your browser.' },
-      { q: 'It didn’t find my watermark — what now?', a: 'Auto-detect looks for text. For a logo, click it on the photo with Click-select (raise or lower the tolerance if it picks up too little or too much), or paint over it with the brush. Then remove as usual.' },
+      { q: 'How does the AI remove a watermark from a photo?', a: 'A detector finds where the watermark is. Most watermarks are white or black laid over the photo at a fixed transparency, so the tool measures that transparency and reverses it — the real picture under the mark comes back. Parts that can’t be reversed (solid logos, soft edges) are repainted by an inpainting model (LaMa) from the surrounding picture. Only the watermark changes; the rest of the photo stays exactly as it was.' },
+      { q: 'Is my photo uploaded?', a: 'For automatic removal, yes — the photo is sent to our server, processed and deleted as soon as the result is sent back; nothing is stored. Touch-ups in Fast mode run in your browser. PDFs are always processed in your browser.' },
+      { q: 'It didn’t find my watermark — what now?', a: 'Mark it yourself: click it with Click-select (raise or lower the tolerance if it picks up too little or too much), or paint over it with the brush, then press Remove watermark. Very faint marks are deliberately left alone rather than guessed at.' },
       { q: 'Does this really delete the watermark from a PDF?', a: 'It reprints each occurrence in a solid colour matched to the page, right on top of the original letters, so it is visually gone. It deliberately doesn’t fill a big box around the text — that could blank out real content the watermark happens to cross. The original text stays underneath in the file rather than being stripped out, so it is technically still there if someone dug through the file’s raw content.' },
       { q: 'Can it remove a logo watermark from a PDF?', a: 'Not automatically — PDF auto-detect only works on repeated text. Turn the page into an image with PDF to JPG and use the photo editor’s Click-select instead.' },
-      { q: 'Can I do several files at once?', a: 'Yes — drop in as many photos and PDFs as you like. If the photos share a watermark position, mark one and apply the same selection to all of them.' },
+      { q: 'Can I do several files at once?', a: 'Yes — drop in as many photos and PDFs as you like; each photo is cleaned automatically in turn, and you can download them all as a ZIP.' },
       { q: 'Is this legal to use?', a: 'Only remove a watermark from a photo or document you own or are authorised to edit — for example your own exported files, or a mark you added yourself with Add Watermark. Removing a watermark from someone else’s work to use it without permission can break copyright law.' },
     ],
     related: [

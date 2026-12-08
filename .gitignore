@@ -53,3 +53,6 @@ src/assets/frames/*.png
 # LaMa inpainting model — 208 MB, downloaded by server/fetch_inpaint_model.py
 server/models/lama_fp32.onnx
 server/models/*.part
+# Watermark detector models — downloaded by server/fetch_watermark_models.py
+server/models/florence2/
+server/models/watermark_yolo.onnx
