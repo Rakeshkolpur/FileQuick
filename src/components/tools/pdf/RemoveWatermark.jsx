@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import ToolWorkspace from '../../tool/ToolWorkspace';
 import ResultScreen from '../../tool/ResultScreen';
-import WatermarkBrushModal from '../../tool/WatermarkBrushModal';
+import WatermarkEditor, { makeEditCanvas, blankMask, maskHasMarks } from '../../tool/WatermarkEditor';
+import BeforeAfter from '../../tool/BeforeAfter';
+import Segmented from '../../tool/Segmented';
 import { downloadBlob } from '../../tool/DownloadButton';
 import { formatBytes } from '../../../lib/format';
 import { toolFileName } from '../../../lib/fileNames';
@@ -10,6 +12,8 @@ import { zipFiles } from '../../../lib/zip';
 import { openPdf, renderThumbnail } from '../../../lib/pdfjs';
 import { findWatermarkCandidates } from '../../../lib/watermarkDetect';
 import { loadImageFromFile, outExt, mimeFor } from '../../../lib/imageResize';
+import { removeMarked, serverInpaintAvailable, preloadInpaintModel } from '../../../lib/aiInpaint';
+import { findTextMarks, paintTextMarks } from '../../../lib/watermarkFind';
 import { consumePdfHandoff } from '../../../lib/pdfHandoff';
 import { consumeHandoff } from '../../../lib/imageHandoff';
 
@@ -20,6 +24,42 @@ const hexRgb = (h) => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3,
 const COVER_SWATCHES = ['#ffffff', '#f3f4f6', '#000000', '#fef3c7'];
 
 let uid = 0;
+
+const toBlob = (canvas, type, q) => new Promise((resolve, reject) => {
+  canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not export the image.'))), type, q);
+});
+
+/** Small thumbnail of the photo with the selection tinted red. */
+function markedThumb(editCanvas, mask, maxDim = 320) {
+  const k = Math.min(1, maxDim / Math.max(editCanvas.width, editCanvas.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(editCanvas.width * k));
+  c.height = Math.max(1, Math.round(editCanvas.height * k));
+  const ctx = c.getContext('2d');
+  ctx.drawImage(editCanvas, 0, 0, c.width, c.height);
+  if (mask) {
+    const t = document.createElement('canvas');
+    t.width = c.width;
+    t.height = c.height;
+    const tctx = t.getContext('2d');
+    tctx.drawImage(mask, 0, 0, c.width, c.height);
+    tctx.globalCompositeOperation = 'source-in';
+    tctx.fillStyle = 'rgba(239, 68, 68, 0.6)';
+    tctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(t, 0, 0);
+  }
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+/** A copy of `mask` stretched to w x h (masks are kept per photo). */
+function maskCopy(mask, w, h) {
+  const m = blankMask(w, h);
+  m.getContext('2d').drawImage(mask, 0, 0, w, h);
+  return m;
+}
+
+// Auto-detect runs one photo at a time (one OCR engine).
+let detectQueue = Promise.resolve();
 
 /**
  * Redact the chosen candidates from a PDF's bytes — for each occurrence,
@@ -80,8 +120,16 @@ const RemoveWatermark = () => {
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(null); // [{ id, name, blob, size }]
   const [error, setError] = useState(null);
-  const [brushJobId, setBrushJobId] = useState(null);
+  const [editJobId, setEditJobId] = useState(null);
+  const [touchUp, setTouchUp] = useState(null); // { resultId, editCanvas }
+  const [engine, setEngine] = useState('fast'); // fast = in browser, hq = our server
+  const [hqOk, setHqOk] = useState(null);
+  const [progress, setProgress] = useState(null); // { pct, stage }
   const addInputRef = useRef(null);
+  const jobsRef = useRef(jobs);
+  jobsRef.current = jobs;
+
+  useEffect(() => { serverInpaintAvailable().then(setHqOk); }, []);
 
   const patchJob = (id, patch) => setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, ...patch } : j)));
 
@@ -107,19 +155,38 @@ const RemoveWatermark = () => {
     }
   };
 
+  // Photos: load, then look for a text watermark straight away, so the
+  // usual case is "drop the photo -> press Remove".
   const loadImageJob = async (job) => {
+    let editCanvas;
     try {
       const img = await loadImageFromFile(job.file);
-      const maxDim = 320;
-      const s = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(img.naturalWidth * s));
-      c.height = Math.max(1, Math.round(img.naturalHeight * s));
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      patchJob(job.id, { img, previewUrl: c.toDataURL('image/jpeg', 0.85), loading: false });
+      editCanvas = makeEditCanvas(img);
+      const mask = blankMask(editCanvas.width, editCanvas.height);
+      patchJob(job.id, { img, editCanvas, mask, thumb: markedThumb(editCanvas, null), loading: false, detecting: true });
+      preloadInpaintModel();
     } catch (e) {
       patchJob(job.id, { loading: false, loadError: 'Could not read this image.' });
+      return;
     }
+    detectQueue = detectQueue.then(async () => {
+      const current = jobsRef.current.find((j) => j.id === job.id);
+      if (!current) return; // removed meanwhile
+      if (current.userMarked) { patchJob(job.id, { detecting: false }); return; }
+      try {
+        const { boxes } = await findTextMarks(editCanvas);
+        const latest = jobsRef.current.find((j) => j.id === job.id);
+        if (!latest || latest.userMarked) { patchJob(job.id, { detecting: false }); return; }
+        const mask = blankMask(editCanvas.width, editCanvas.height);
+        if (boxes.length) paintTextMarks(editCanvas, boxes, mask);
+        patchJob(job.id, {
+          mask, found: boxes.map((b) => b.text), marked: boxes.length > 0, detecting: false,
+          thumb: markedThumb(editCanvas, boxes.length ? mask : null),
+        });
+      } catch (e) {
+        patchJob(job.id, { detecting: false, detectError: e.message || 'Auto-detect is unavailable right now.' });
+      }
+    });
   };
 
   const addFiles = (list) => {
@@ -138,7 +205,7 @@ const RemoveWatermark = () => {
   useEffect(() => consumeHandoff((f) => addFiles([f]), 'photo'), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const removeJob = (id) => setJobs((prev) => prev.filter((j) => j.id !== id));
-  const reset = () => { setJobs([]); setResults(null); setError(null); setBrushJobId(null); };
+  const reset = () => { setJobs([]); setResults(null); setError(null); setEditJobId(null); setTouchUp(null); };
   const backFromResult = () => setResults(null);
 
   const toggleCandidate = (jobId, text) => {
@@ -150,42 +217,110 @@ const RemoveWatermark = () => {
     }));
   };
 
-  const brushJob = jobs.find((j) => j.id === brushJobId);
-  const handleBrushApply = (canvas) => {
-    patchJob(brushJobId, { editedCanvas: canvas, edited: true });
-    setBrushJobId(null);
+  const editJob = jobs.find((j) => j.id === editJobId);
+  const imageJobs = jobs.filter((j) => j.kind === 'image' && !j.loadError);
+  const handleEditDone = (mask, { toAll }) => {
+    const id = editJobId;
+    setEditJobId(null);
+    setJobs((prev) => prev.map((j) => {
+      if (j.kind !== 'image' || !j.editCanvas) return j;
+      if (j.id !== id && !toAll) return j;
+      const m = maskCopy(mask, j.editCanvas.width, j.editCanvas.height);
+      const has = maskHasMarks(m);
+      return { ...j, mask: m, marked: has, userMarked: true, detecting: false, thumb: markedThumb(j.editCanvas, has ? m : null) };
+    }));
   };
 
   const ready = jobs.length > 0
     && jobs.every((j) => !j.loading)
-    && jobs.some((j) => (j.kind === 'pdf' && j.selected?.size > 0) || (j.kind === 'image' && j.edited));
+    && jobs.some((j) => (j.kind === 'pdf' && j.selected?.size > 0) || (j.kind === 'image' && j.marked));
 
   const process = async () => {
     if (!ready) return;
     setBusy(true);
     setError(null);
+    const todo = jobs.filter((j) => (j.kind === 'pdf' && j.selected?.size > 0) || (j.kind === 'image' && j.marked));
     try {
       const out = [];
-      for (let i = 0; i < jobs.length; i += 1) {
-        const job = jobs[i];
-        if (job.kind === 'pdf' && job.selected?.size > 0) {
+      for (let i = 0; i < todo.length; i += 1) {
+        const job = todo[i];
+        const label = todo.length > 1 ? `File ${i + 1} of ${todo.length}: ` : '';
+        setProgress({ pct: (i / todo.length) * 100, stage: `${label}${job.file.name}` });
+        if (job.kind === 'pdf') {
           // eslint-disable-next-line no-await-in-loop
           const blob = await redactPdf(job);
           out.push({ id: job.id, name: toolFileName(job.file, 'remove-watermark', 'pdf'), blob, size: blob.size });
-        } else if (job.kind === 'image' && job.edited) {
-          const fmt = baseImageFormat(job.file.type);
+        } else {
           // eslint-disable-next-line no-await-in-loop
-          const blob = await new Promise((resolve, reject) => {
-            job.editedCanvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not export the image.'))), mimeFor(fmt), 0.92);
+          const canvas = await cleanPhoto(job.img, job.mask, (s) => {
+            const inner = s.phase === 'model' ? 0 : (s.pct || 0);
+            setProgress({
+              pct: ((i + inner) / todo.length) * 100,
+              stage: s.phase === 'model'
+                ? `Loading the AI model (first time only)… ${Math.round((s.pct || 0) * 100)}%`
+                : `${label}rebuilding area ${s.step || 1} of ${s.steps || 1}`,
+            });
           });
-          out.push({ id: job.id, name: toolFileName(job.file, 'remove-watermark', outExt(fmt)), blob, size: blob.size });
+          // eslint-disable-next-line no-await-in-loop
+          out.push(await photoResult(job, canvas));
         }
       }
       setResults(out);
     } catch (e) {
-      setError(e.message || 'Something went wrong.');
+      setError(engine === 'hq'
+        ? `${e.message || 'High quality removal failed.'} You can switch to Fast — it runs on your device.`
+        : (e.message || 'Something went wrong.'));
     } finally {
       setBusy(false);
+      setProgress(null);
+    }
+  };
+
+  // AI-repaint the marked area of a full-size photo
+  const cleanPhoto = (source, editMask, onStatus) => {
+    const W = source.naturalWidth || source.width;
+    const H = source.naturalHeight || source.height;
+    return removeMarked(source, maskCopy(editMask, W, H), { engine, onStatus });
+  };
+
+  const photoResult = async (job, canvas) => {
+    const fmt = baseImageFormat(job.file.type);
+    const blob = await toBlob(canvas, mimeFor(fmt), 0.95);
+    return {
+      id: job.id,
+      kind: 'image',
+      name: toolFileName(job.file, 'remove-watermark', outExt(fmt)),
+      blob,
+      size: blob.size,
+      canvas,
+      before: URL.createObjectURL(job.file),
+      after: URL.createObjectURL(blob),
+      file: job.file,
+    };
+  };
+
+  // "Touch up": remove what's left on a finished photo
+  const handleTouchUpDone = async (mask) => {
+    const { resultId } = touchUp;
+    setTouchUp(null);
+    const r = results.find((x) => x.id === resultId);
+    if (!r) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const canvas = await cleanPhoto(r.canvas, mask, (s) => setProgress({
+        pct: s.phase === 'model' ? 0 : (s.pct || 0) * 100,
+        stage: s.phase === 'model' ? 'Loading the AI model…' : `Rebuilding area ${s.step || 1} of ${s.steps || 1}`,
+      }));
+      const next = await photoResult({ id: r.id, file: r.file }, canvas);
+      next.before = r.before; // keep comparing with the original
+      URL.revokeObjectURL(r.after);
+      setResults((prev) => prev.map((x) => (x.id === resultId ? next : x)));
+    } catch (e) {
+      setError(e.message || 'Could not remove that.');
+    } finally {
+      setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -199,11 +334,24 @@ const RemoveWatermark = () => {
   const totalSize = results ? results.reduce((s, r) => s + r.size, 0) : 0;
 
   const resultView = (busy || results) ? (
+    <>
+    {touchUp && (
+      <WatermarkEditor
+        editCanvas={touchUp.editCanvas}
+        mask={null}
+        title="Mark what’s left to remove"
+        doneLabel="Remove again"
+        onDone={(mask) => handleTouchUpDone(mask)}
+        onClose={() => setTouchUp(null)}
+      />
+    )}
     <ResultScreen
       working={busy}
-      done={!!results}
+      done={!!results && !busy}
+      progress={progress ? Math.round(progress.pct) : null}
+      stage={progress?.stage}
       title="Watermarks removed"
-      workingLabel="Working through your files…"
+      workingLabel="Removing the watermark…"
       subtitle={results ? `${results.length} file${results.length === 1 ? '' : 's'} · ${formatBytes(totalSize)}` : undefined}
       downloadLabel={results && results.length > 1 ? 'Download all (ZIP)' : undefined}
       fileName={results && results.length === 1 ? results[0].name : undefined}
@@ -211,8 +359,34 @@ const RemoveWatermark = () => {
       onDownload={downloadAll}
       onBack={backFromResult}
       backLabel="Back to files"
-      note="Everything happens on your device — nothing is uploaded."
-      extra={results && results.length > 1 ? (
+      note={engine === 'hq'
+        ? 'High quality: the marked areas were rebuilt on our server and deleted straight after.'
+        : 'Everything happened on your device — nothing was uploaded.'}
+      extra={results && !busy ? (
+        <div className="space-y-4">
+          {results.filter((r) => r.kind === 'image').map((r) => (
+            <div key={r.id} className="space-y-2">
+              <BeforeAfter before={r.before} after={r.after} alt={r.name} />
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="truncate text-gray-500 dark:text-gray-400">{r.name} · {formatBytes(r.size)}</span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTouchUp({ resultId: r.id, editCanvas: makeEditCanvas(r.canvas) })}
+                    className="rounded-lg bg-gray-100 dark:bg-gray-700 px-2.5 py-1.5 font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600"
+                  >
+                    ✏️ Touch up what’s left
+                  </button>
+                  {results.length > 1 && (
+                    <button type="button" onClick={() => downloadBlob(r.blob, r.name)} className="rounded-lg px-2.5 py-1.5 font-medium text-purple-600 dark:text-purple-400 hover:underline">
+                      Save
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+          {results.length > 1 && (
         <div className="max-h-52 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700/60">
           {results.map((r) => (
             <div key={r.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
@@ -223,12 +397,17 @@ const RemoveWatermark = () => {
             </div>
           ))}
         </div>
+          )}
+          {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        </div>
       ) : null}
     />
+    </>
   ) : null;
 
-  const skippedCount = jobs.filter((j) => !j.loading && !j.loadError
-    && ((j.kind === 'pdf' && !(j.selected?.size > 0)) || (j.kind === 'image' && !j.edited))).length;
+  const skippedCount = jobs.filter((j) => !j.loading && !j.loadError && !j.detecting
+    && ((j.kind === 'pdf' && !(j.selected?.size > 0)) || (j.kind === 'image' && !j.marked))).length;
+  const hasImages = imageJobs.length > 0;
 
   return (
     <ToolWorkspace
@@ -253,10 +432,26 @@ const RemoveWatermark = () => {
               found automatically — tick which ones to cover.
             </p>
             <p className="text-xs text-gray-400 dark:text-gray-500 leading-relaxed">
-              <strong className="text-gray-600 dark:text-gray-300">Photos:</strong> paint over the mark by hand — an
-              image/logo watermark can’t be auto-detected.
+              <strong className="text-gray-600 dark:text-gray-300">Photos:</strong> text watermarks are found
+              automatically; for a logo, open the editor and click it. AI rebuilds the picture behind it.
             </p>
           </section>
+          {hasImages && (
+            <section className="pt-4 border-t border-gray-200 dark:border-gray-700 space-y-2">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">AI quality</h3>
+              <Segmented
+                options={[{ value: 'fast', label: 'Fast' }, { value: 'hq', label: 'High quality' }]}
+                value={engine}
+                onChange={(v) => { if (v === 'fast' || hqOk) setEngine(v); }}
+              />
+              <p className="text-[11px] text-gray-400 dark:text-gray-500 leading-relaxed">
+                {engine === 'fast'
+                  ? 'Runs on your device — the photo is never uploaded. Great for text and logos.'
+                  : 'Our server’s bigger AI model: better at large areas and edges. Only the marked parts are sent, and deleted right after.'}
+                {hqOk === false && ' High quality isn’t available right now.'}
+              </p>
+            </section>
+          )}
           <section className="pt-4 border-t border-gray-200 dark:border-gray-700 space-y-2">
             <button type="button" onClick={() => addInputRef.current?.click()} className="w-full text-xs font-medium py-2 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600">
               + Add more files
@@ -266,6 +461,12 @@ const RemoveWatermark = () => {
         </>
       )}
       footer={(
+        <>
+        {hasImages && (
+          <p className="mb-2 text-[11px] text-gray-400 dark:text-gray-500 text-center">
+            Only remove watermarks from photos you own or have permission to edit.
+          </p>
+        )}
         <button
           type="button"
           onClick={process}
@@ -274,6 +475,7 @@ const RemoveWatermark = () => {
         >
           {busy ? 'Removing…' : `Remove watermark${jobs.length === 1 ? '' : 's'}`}
         </button>
+        </>
       )}
       result={resultView}
     >
@@ -295,8 +497,10 @@ const RemoveWatermark = () => {
                   <div className="h-5 w-5 border-2 border-gray-300 border-t-purple-500 rounded-full animate-spin" />
                 ) : job.kind === 'pdf' && job.thumb ? (
                   <img src={job.thumb.dataUrl} alt="" className="h-full w-full object-cover" />
-                ) : job.kind === 'image' && job.previewUrl ? (
-                  <img src={job.edited ? job.editedCanvas.toDataURL('image/jpeg', 0.7) : job.previewUrl} alt="" className="h-full w-full object-cover" />
+                ) : job.kind === 'image' && job.thumb ? (
+                  <button type="button" onClick={() => setEditJobId(job.id)} className="h-full w-full" title="Edit the selection">
+                    <img src={job.thumb} alt="" className="h-full w-full object-cover" />
+                  </button>
                 ) : (
                   <span className="text-[10px] text-gray-400">{job.kind === 'pdf' ? 'PDF' : 'IMG'}</span>
                 )}
@@ -374,13 +578,30 @@ const RemoveWatermark = () => {
                 )}
 
                 {job.kind === 'image' && !job.loading && !job.loadError && (
-                  <div className="mt-2">
+                  <div className="mt-1.5 space-y-1.5">
+                    {job.detecting ? (
+                      <p className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+                        <span className="h-3 w-3 border-2 border-gray-300 border-t-purple-500 rounded-full animate-spin" />
+                        Looking for a watermark…
+                      </p>
+                    ) : job.marked ? (
+                      <p className="text-xs text-emerald-600 dark:text-emerald-400">
+                        {job.userMarked
+                          ? '✓ Marked (shown in red) — ready to remove.'
+                          : `✓ Found watermark text in ${job.found?.length > 1 ? `${job.found.length} places` : '1 place'} (red in the picture) — ready to remove.`}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {job.detectError || 'No text watermark found automatically.'} Open the editor and click the watermark or paint over it.
+                      </p>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setBrushJobId(job.id)}
-                      className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600"
+                      onClick={() => setEditJobId(job.id)}
+                      disabled={job.detecting}
+                      className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50"
                     >
-                      {job.edited ? '✓ Marked — touch up again' : '✏️ Paint over the watermark'}
+                      {job.marked ? '✏️ Check / adjust the selection' : '✏️ Select the watermark'}
                     </button>
                   </div>
                 )}
@@ -396,8 +617,14 @@ const RemoveWatermark = () => {
         </p>
       )}
 
-      {brushJob && (
-        <WatermarkBrushModal image={brushJob.img} onApply={handleBrushApply} onClose={() => setBrushJobId(null)} />
+      {editJob?.editCanvas && (
+        <WatermarkEditor
+          editCanvas={editJob.editCanvas}
+          mask={editJob.mask}
+          otherCount={imageJobs.length - 1}
+          onDone={handleEditDone}
+          onClose={() => setEditJobId(null)}
+        />
       )}
     </ToolWorkspace>
   );

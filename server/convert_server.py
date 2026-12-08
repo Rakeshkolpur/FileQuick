@@ -101,6 +101,15 @@ except Exception:  # noqa: BLE001
     HAS_UPSCALE = False
 
 try:
+    # AI inpainting for Remove Watermark (LaMa via onnxruntime — see inpaint_engine.py)
+    import inpaint_engine as _inpaint
+
+    HAS_INPAINT = _inpaint.available()
+except Exception:  # noqa: BLE001
+    _inpaint = None
+    HAS_INPAINT = False
+
+try:
     from pdf2docx import Converter as _Pdf2DocxConverter  # noqa: N814
 
     HAS_PDF2DOCX = True
@@ -915,6 +924,7 @@ def health():
             "compress": HAS_COMPRESS,
             "fill_sign": HAS_COMPRESS,
             "upscale": HAS_UPSCALE,
+            "inpaint": HAS_INPAINT,
         }
     )
 
@@ -1490,6 +1500,59 @@ def image_upscale_cancel(job_id):
     return jsonify({"ok": True})
 
 
+# One LaMa run at a time per worker process: it uses both CPU threads for ~5 s.
+_inpaint_sem = threading.Semaphore(1)
+INPAINT_MAX_SIDE = 2048
+
+
+@app.post("/image/inpaint")
+def image_inpaint():
+    """
+    Remove Watermark, High quality: repaint the masked part of ONE crop.
+    Fields: 'image' (PNG/JPG crop) and 'mask' (PNG, white = repaint).
+    Returns the crop as PNG with only the masked pixels changed. Nothing kept.
+    """
+    if not HAS_INPAINT:
+        return jsonify({"error": "AI watermark removal is not installed on the server."}), 503
+    if "image" not in request.files or "mask" not in request.files:
+        return jsonify({"error": "Send the crop as 'image' and the mask as 'mask'."}), 400
+    import numpy as np  # noqa: PLC0415
+
+    cv = _inpaint.cv2
+
+    try:
+        img = cv.imdecode(np.frombuffer(request.files["image"].read(), np.uint8), cv.IMREAD_COLOR)
+        mask = cv.imdecode(np.frombuffer(request.files["mask"].read(), np.uint8), cv.IMREAD_UNCHANGED)
+    except Exception:  # noqa: BLE001
+        img = mask = None
+    if img is None or mask is None:
+        return jsonify({"error": "The image or mask couldn't be read."}), 415
+    if mask.ndim == 3:
+        # a transparent canvas where painted = opaque, or white-on-black
+        if mask.shape[2] == 4 and mask[:, :, 3].min() < 255:
+            mask = mask[:, :, 3]
+        else:
+            mask = mask[:, :, :3].max(axis=2)
+    h, w = img.shape[:2]
+    if max(h, w) > INPAINT_MAX_SIDE:
+        return jsonify({"error": f"Send crops of at most {INPAINT_MAX_SIDE} px."}), 413
+    if mask.shape[:2] != (h, w):
+        mask = cv.resize(mask, (w, h), interpolation=cv.INTER_NEAREST)
+
+    if not _inpaint_sem.acquire(timeout=120):
+        return jsonify({"error": "The server is busy — please try again in a moment."}), 503
+    try:
+        out = _inpaint.inpaint(img, mask)
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"error": f"Inpainting failed: {exc}"}), 500
+    finally:
+        _inpaint_sem.release()
+    ok, buf = cv.imencode(".png", out)
+    if not ok:
+        return jsonify({"error": "Could not encode the result."}), 500
+    return send_bytes(buf.tobytes(), "inpainted.png", "image/png")
+
+
 if __name__ == "__main__":
     print(f"LibreOffice : {SOFFICE or 'NOT FOUND'}")
     print(f"pdf->word   : {'fq engine' if HAS_FQ_P2W else 'fq engine NOT LOADED'} (+ pdf2docx {'ok' if HAS_PDF2DOCX else 'NOT INSTALLED'})")
@@ -1497,5 +1560,6 @@ if __name__ == "__main__":
     print(f"python-pptx : {'ok' if HAS_PPTX else 'NOT INSTALLED'}")
     print(f"openpyxl    : {'ok' if HAS_XLSX else 'NOT INSTALLED'}")
     print(f"AI upscale  : {'ok' if HAS_UPSCALE else 'NOT AVAILABLE (models/realesr-general-x4v3.onnx + opencv)'}")
+    print(f"AI inpaint  : {'ok' if HAS_INPAINT else 'NOT AVAILABLE (models/lama_fp32.onnx + onnxruntime — run fetch_inpaint_model.py)'}")
     # localhost only, no debugger — this process shells out to converters.
     app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)

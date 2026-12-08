@@ -54,6 +54,11 @@ export default defineConfig({
     // tesseract.js is loaded as a static script from /public/tesseract, not bundled.
     exclude: ['@imgly/background-removal']
   },
+  // module workers (the AI watermark remover's onnxruntime needs ES output:
+  // it uses import.meta.url and dynamic import, which IIFE workers lack)
+  worker: {
+    format: 'es',
+  },
   build: {
     commonjsOptions: {
       include: [/node_modules/],

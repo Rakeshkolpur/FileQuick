@@ -20,3 +20,6 @@ opencv-python-headless>=4.5
 numpy>=1.21
 # PDF -> Word: read real font names / embed non-standard fonts:
 fonttools>=4.40
+# Remove Watermark, High quality: LaMa inpainting (models/lama_fp32.onnx,
+# downloaded at build time by fetch_inpaint_model.py):
+onnxruntime>=1.17

@@ -49,3 +49,7 @@ server/*.docx
 
 # Original hi-res frame source art (optimised copies live in public/frames/)
 src/assets/frames/*.png
+
+# LaMa inpainting model — 208 MB, downloaded by server/fetch_inpaint_model.py
+server/models/lama_fp32.onnx
+server/models/*.part
