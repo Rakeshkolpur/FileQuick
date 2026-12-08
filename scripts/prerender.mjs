@@ -46,6 +46,23 @@ const vite = await createServer({
 const toolsMod = await vite.ssrLoadModule('/src/data/tools.jsx');
 const seoMod = await vite.ssrLoadModule('/src/data/toolSeo.js');
 const landingMod = await vite.ssrLoadModule('/src/data/landingPages.js');
+
+// Info pages (About, FAQ, Contact, …): render the real React components to
+// HTML, so their pre-rendered text is the text visitors see — not just a
+// heading. Effects don't run here, so page-meta / JSON-LD hooks are inert.
+const { renderToStaticMarkup } = await import('react-dom/server');
+const { createElement } = await import('react');
+const { StaticRouter } = await import('react-router-dom/server.js');
+const faqMod = await vite.ssrLoadModule('/src/data/faq.js');
+const INFO_HTML = {};
+for (const [path, file] of [
+  ['/about', 'About'], ['/contact', 'Contact'], ['/download', 'DownloadApp'],
+  ['/privacy-policy', 'PrivacyPolicy'], ['/terms-of-service', 'TermsOfService'],
+]) {
+  const Comp = (await vite.ssrLoadModule(`/src/components/${file}.jsx`)).default;
+  INFO_HTML[path] = renderToStaticMarkup(createElement(StaticRouter, { location: path }, createElement(Comp)))
+    .replace(/<svg[\s\S]*?<\/svg>/g, ''); // icons: decoration only
+}
 await vite.close();
 
 const TOOLS = toolsMod.getAllTools().filter((t) => t.status !== 'soon');
@@ -328,7 +345,17 @@ const STATIC = [
   ['/terms-of-service', 'Terms of Service', 'The terms that govern your use of FileQuick.'],
 ];
 for (const [path, title, description] of STATIC) {
-  page({ path, title, description, body: wrap(`<h1>${esc(title)}</h1><p>${esc(description)}</p>`), priority: '0.3' });
+  const ld = path === '/faq' ? [{
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqMod.FAQS.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+  }] : [];
+  const body = path === '/faq'
+    // the accordion shows one answer at a time — list them all here
+    ? `<h1>${esc(title)}</h1><p>Everything you might want to know about how FileQuick works. Still stuck? <a href="/contact">Get in touch</a>.</p>${
+      faqMod.FAQS.map(({ q, a }) => `<h2>${esc(q)}</h2><p>${esc(a)}</p>`).join('')}`
+    : INFO_HTML[path] || `<h1>${esc(title)}</h1><p>${esc(description)}</p>`;
+  page({ path, title, description, ld, body: wrap(body), priority: '0.3' });
 }
 
 // 404 — Vercel serves dist/404.html (with a 404 status) for any unknown URL.

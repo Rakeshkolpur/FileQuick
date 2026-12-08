@@ -9,7 +9,7 @@ export const FAQS = [
   },
   {
     q: 'Do my files get uploaded to a server?',
-    a: 'No. Almost every FileQuick tool runs entirely in your browser, so your images and PDFs never leave your device. A few conversion tools that need a server are clearly marked "soon" until that engine is live.',
+    a: 'Most tools run entirely in your browser, so your images and PDFs never leave your device. A few conversions (Word, Excel and PowerPoint to or from PDF, and AI upscaling) need our server: the file is sent over an encrypted connection, converted in a temporary folder and deleted as soon as the result is returned.',
   },
   {
     q: 'Do I need to create an account?',
@@ -21,7 +21,7 @@ export const FAQS = [
   },
   {
     q: 'Is there a file size limit?',
-    a: 'There is no fixed limit. Because the work happens on your own device, very large files depend on how much memory your device has, but everyday photos and documents work without any trouble.',
+    a: 'On the website you can use PDFs up to 100 MB for page tools like merge and split, images up to 30 MB, and Word, Excel or PowerPoint files up to 20–25 MB for conversion. The free Windows desktop app takes bigger files, because nothing is uploaded.',
   },
   {
     q: 'Will there be a watermark on my files?',
@@ -29,15 +29,15 @@ export const FAQS = [
   },
   {
     q: 'Which file formats are supported?',
-    a: 'Images: JPG, PNG, WebP and GIF. Documents: PDF, plus Word, Excel and PowerPoint for the conversion tools.',
+    a: 'Images: JPG, PNG, WebP, GIF and BMP. Documents: PDF, plus Word, Excel, PowerPoint and plain text for the conversion tools.',
   },
   {
     q: 'Is FileQuick safe and private?',
-    a: 'Yes. Your files are processed locally and are not stored anywhere, which makes FileQuick one of the most private ways to edit images and PDFs online.',
+    a: 'Yes. Most files are processed on your own device, and the few that go to our server for conversion are deleted right after. Nothing is stored and no account is needed.',
   },
   {
     q: 'Can I use FileQuick offline?',
-    a: 'Once a tool page has loaded, most tools keep working even if your connection drops, because the processing runs on your device.',
+    a: 'Once a tool page has loaded, most tools keep working even if your connection drops, because the processing runs on your device. For fully offline use, install the free Windows desktop app.',
   },
   {
     q: 'How do I report a bug or request a feature?',
