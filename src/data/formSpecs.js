@@ -18,7 +18,8 @@ export const FORM_SPECS = [
     key: 'upsc', name: 'UPSC (Civil Services / NDA / CDS)', short: 'UPSC',
     photo: { w: 350, h: 450, min: 20, max: 300 },
     sign: { w: 500, h: 350, min: 20, max: 100 },
-    note: 'UPSC accepts JPG photos and signatures of 20–300 KB, each between 350 × 350 and 1000 × 1000 px. We keep the signature under 100 KB, which every UPSC form accepts.',
+    nameDate: true, // name + date of taking the photo printed on it
+    note: 'UPSC accepts JPG photos and signatures of 20–300 KB, each between 350 × 350 and 1000 × 1000 px. We keep the signature under 100 KB, which every UPSC form accepts. The photo must show your name and the date it was taken — that option is switched on for you.',
   },
   {
     key: 'ibps', name: 'IBPS / SBI / Bank exams', short: 'IBPS / SBI',

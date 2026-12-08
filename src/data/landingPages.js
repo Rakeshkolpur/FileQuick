@@ -190,6 +190,7 @@ const EXAMS = {
     rejections: [
       'Image smaller than 350 px on any side — UPSC rejects it even if the KB size is fine.',
       'File under 20 KB — very plain signatures can come out this small; the tool tops them up automatically.',
+      'Photo without your name and the date it was taken printed on it — the UPSC preset adds them in a white strip under the photo.',
       'Photo older than the limit in the notice, or with the face too small in the frame.',
     ],
   },
@@ -495,11 +496,61 @@ const PDF_EDITOR_ALTERNATIVES = {
   },
 };
 
+/* ================================================ name & date on photo */
+
+const NAME_DATE = {
+  slug: 'name-and-date-on-photo',
+  toolId: 'exam-photo-resizer',
+  toolProps: {
+    presetKey: 'upsc',
+    nameDate: true,
+    heading: 'Add Name & Date on Photo',
+    intro: 'Print your name and the date the photo was taken in a white strip under your photo — and get it to the exact size and KB the form wants. UPSC is preselected; pick any other exam above. Nothing is uploaded.',
+  },
+  group: 'exam',
+  label: 'Name & date on photo',
+  indexed: true,
+  title: 'Add Name and Date on Photo Online – UPSC, NEET, SSC Photo with Name & Date',
+  h1: 'Add Name & Date on Photo',
+  description: 'Put your name and the date of the photo on your passport-size photo for UPSC, NEET and other exam forms — white strip, black text, exact px and KB. Free, works on your phone, nothing uploaded.',
+  seo: {
+    breadcrumb: 'Name & Date on Photo',
+    h1: 'How to add your name and date on a photo for an exam form',
+    intro: 'Some exam forms only accept a photo with the candidate’s name and the date the photo was taken printed on it — usually in a white strip at the bottom, like a studio print. This tool adds that strip for you and then brings the photo to the exact pixel size and KB range of your exam.',
+    body: [
+      'Who asks for it: UPSC (Civil Services, NDA, CDS, CAPF and other UPSC exams) requires the name and date of taking the photograph on the photo, and some NTA and state commission notices have asked for it too. If your notification mentions it, use this page; if it doesn’t, the regular exam presets leave the photo clean.',
+      'What you get: your photo centre-cropped into the top part, and a white strip below with your name in capital letters and the date in the format you choose (DD-MM-YYYY, DD/MM/YYYY or DD.MM.YYYY). The face is never stretched — the strip is added and the photo is cropped to fit above it.',
+      'Use the date the photo was actually taken. Forms ask for a recent photo (UPSC asks for one taken within the last few months), and the date is there so they can check.',
+      'Everything else works like the Exam Photo & Signature Resizer: replace the background with white, crop, add your signature, and download files that are inside the KB limits.',
+    ],
+    steps: [
+      'Pick your exam at the top (UPSC is already selected) — or Custom size and type the numbers from your notification.',
+      'Add your photo. "Add name & date below the photo" is already ticked: type your name and set the date the photo was taken.',
+      'Check the preview in the photo card, then press "Prepare for the form".',
+      'Download the photo (and signature, if you added one) and upload it to the exam portal.',
+    ],
+    faqs: [
+      { q: 'Which exams need the name and date on the photo?', a: 'UPSC requires it for its exams. Other exams vary by year — always follow the current notification. If it doesn’t mention a name and date, upload a plain photo.' },
+      { q: 'What date should I write?', a: 'The date the photo was taken, not your date of birth or the date you fill the form.' },
+      { q: 'Should the name be in capital letters?', a: 'The tool prints it in capitals, which is how studio prints are usually done and is the easiest to read at small sizes.' },
+      { q: 'Will the photo still be within the KB limit?', a: 'Yes. The strip is added first, then the whole photo is sized to the exam’s pixel size and squeezed into its KB range.' },
+      { q: 'Is my photo uploaded?', a: 'No. Everything happens in your browser; nothing leaves your device.' },
+    ],
+    related: [
+      { id: 'upsc-photo-resizer', text: 'UPSC photo and signature sizes' },
+      { id: 'neet-photo-resizer', text: 'NEET photo and signature sizes' },
+      { id: 'ssc-photo-resizer', text: 'SSC photo and signature sizes' },
+      { id: 'passport-photo', text: 'printable passport-size photos' },
+    ],
+  },
+};
+
 /* ============================================================== registry */
 
 export const LANDING_PAGES = [
   ...IMAGE_SIZE_PRESETS.map((kb) => imageSizePage(kb, true)),
   ...Object.keys(EXAMS).map(examPage),
+  NAME_DATE,
   SSC_SIGN,
   ...PDF_SIZE_PRESETS.map((kb) => pdfSizePage(kb, true)),
   PDF_EDITOR_ALTERNATIVES,

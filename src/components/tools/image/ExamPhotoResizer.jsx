@@ -7,7 +7,7 @@ import { formatBytes } from '../../../lib/format';
 import { toolFileName } from '../../../lib/fileNames';
 import { zipFiles } from '../../../lib/zip';
 import { loadImageFromFile } from '../../../lib/imageResize';
-import { encodeForForm, prepareInk } from '../../../lib/formPrep';
+import { encodeForForm, prepareInk, addNameDateBand, formatPhotoDate } from '../../../lib/formPrep';
 import { FORM_SPECS, specLine } from '../../../data/formSpecs';
 import { cutoutBackground, compositeOnColor } from '../../../lib/backgroundRemoval';
 import MatteBrush from '../../tool/MatteBrush';
@@ -34,6 +34,10 @@ const BG_COLORS = [
  */
 
 const PRESETS = FORM_SPECS;
+
+// today as YYYY-MM-DD in the user's own time zone (what <input type="date"> uses)
+const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const DATE_SEPS = [['-', 'DD-MM-YYYY'], ['/', 'DD/MM/YYYY'], ['.', 'DD.MM.YYYY']];
 
 async function fit(src, spec, how) {
   const r = await encodeForForm(src, spec, { fit: how });
@@ -137,9 +141,20 @@ const numField = (label, value, onChange) => (
 
 // presetKey / heading / intro come from exam landing pages (/ssc-photo-resizer,
 // /upsc-photo-resizer …, see src/data/landingPages.js) — same tool, preset picked.
-const ExamPhotoResizer = ({ presetKey: initialPreset = 'ssc', heading, intro } = {}) => {
+// nameDate: start with "name & date on the photo" switched on (/name-and-date-on-photo).
+const ExamPhotoResizer = ({ presetKey: initialPreset = 'ssc', heading, intro, nameDate: nameDateProp = false } = {}) => {
   const [presetKey, setPresetKey] = useState(initialPreset);
   useEffect(() => { setPresetKey(initialPreset); }, [initialPreset]);
+
+  // name & date printed in a white strip under the photo (UPSC asks for it)
+  const [nameOn, setNameOn] = useState(nameDateProp || !!PRESETS.find((p) => p.key === initialPreset)?.nameDate);
+  const [nameText, setNameText] = useState('');
+  const [dateIso, setDateIso] = useState(todayIso);
+  const [dateSep, setDateSep] = useState('-');
+  const [namePreview, setNamePreview] = useState(null);
+  useEffect(() => {
+    if (nameDateProp || PRESETS.find((p) => p.key === presetKey)?.nameDate) setNameOn(true);
+  }, [presetKey, nameDateProp]);
   const [cleanSign, setCleanSign] = useState(true);
   const [custom, setCustom] = useState(PRESETS.find((p) => p.key === 'custom'));
   const [photo, setPhoto] = useState(null); // {file,img,url,w,h}
@@ -204,7 +219,7 @@ const ExamPhotoResizer = ({ presetKey: initialPreset = 'ssc', heading, intro } =
     return () => registerBack(null);
   }, [photo, sign, reset, registerBack]);
 
-  useEffect(() => clearOut(), [presetKey, custom, photo, sign, bgOn, bgColor, cleanSign]);
+  useEffect(() => clearOut(), [presetKey, custom, photo, sign, bgOn, bgColor, cleanSign, nameOn, nameText, dateIso, dateSep]);
 
   const setImage = (which, file, img) => {
     const entry = { file, img, url: track(URL.createObjectURL(file)), w: img.naturalWidth, h: img.naturalHeight };
@@ -290,13 +305,31 @@ const ExamPhotoResizer = ({ presetKey: initialPreset = 'ssc', heading, intro } =
     return () => { dead = true; };
   }, [bgOn, bgColor, cutout]);
 
+  const stampName = (src) => addNameDateBand(src, preset.photo, { name: nameText, date: formatPhotoDate(dateIso, dateSep) });
+
+  // Live preview of the strip in the photo card (debounced while typing).
+  useEffect(() => {
+    if (!nameOn || !photo || (bgOn && !cutout)) { setNamePreview(null); return undefined; }
+    let dead = false;
+    const t = setTimeout(() => {
+      const src = bgOn && cutout ? compositeOnColor(cutout.img, bgColor) : photo.img;
+      stampName(src).toBlob((b) => {
+        if (dead || !b) return;
+        setNamePreview((u) => { if (u) URL.revokeObjectURL(u); return track(URL.createObjectURL(b)); });
+      }, 'image/jpeg', 0.9);
+    }, 200);
+    return () => { dead = true; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nameOn, photo, bgOn, bgColor, cutout, nameText, dateIso, dateSep, presetKey, custom]);
+
   const run = async () => {
     if (!photo) return;
     setBusy(true);
     setError(null);
     clearOut();
     try {
-      const photoSrc = bgOn && cutout ? compositeOnColor(cutout.img, bgColor) : photo.img;
+      let photoSrc = bgOn && cutout ? compositeOnColor(cutout.img, bgColor) : photo.img;
+      if (nameOn) photoSrc = stampName(photoSrc);
       const result = {};
       result.photo = await fit(photoSrc, preset.photo, 'cover');
       if (sign) {
@@ -389,7 +422,7 @@ const ExamPhotoResizer = ({ presetKey: initialPreset = 'ssc', heading, intro } =
           label="Photo"
           hint="a clear, front-facing photo"
           item={photo}
-          previewUrl={bgOn ? bgPreview : null}
+          previewUrl={(nameOn && namePreview) || (bgOn ? bgPreview : null)}
           onCrop={() => setCropFor('photo')}
           onPick={photo ? () => photoInput.current?.click() : pick('photo')}
           onClear={() => { setPhoto((p) => { if (p?.url) URL.revokeObjectURL(p.url); return null; }); dropCutout(); setBgOn(false); }}
@@ -431,6 +464,44 @@ const ExamPhotoResizer = ({ presetKey: initialPreset = 'ssc', heading, intro } =
               >
                 ✏️ Touch up edges (erase / restore)
               </button>
+            )}
+          </div>
+          <div className="mt-3 rounded-xl bg-gray-50 dark:bg-gray-900/40 p-3">
+            <label className="flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-gray-200">
+              <input type="checkbox" checked={nameOn} onChange={(e) => setNameOn(e.target.checked)} className="accent-purple-600" />
+              Add name &amp; date below the photo
+            </label>
+            {nameOn && (
+              <div className="mt-2 space-y-2">
+                <input
+                  type="text"
+                  value={nameText}
+                  onChange={(e) => setNameText(e.target.value)}
+                  placeholder="Your name, as in the form"
+                  maxLength={40}
+                  className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm p-1.5"
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="date"
+                    value={dateIso}
+                    onChange={(e) => setDateIso(e.target.value)}
+                    aria-label="Date the photo was taken"
+                    className="min-w-0 flex-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm p-1.5"
+                  />
+                  <select
+                    value={dateSep}
+                    onChange={(e) => setDateSep(e.target.value)}
+                    aria-label="Date format"
+                    className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-xs p-1.5"
+                  >
+                    {DATE_SEPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </div>
+                <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                  Printed in a white strip at the bottom — UPSC asks for the name and the date the photo was taken. Use the date format your notification shows.
+                </p>
+              </div>
             )}
           </div>
         </Slot>

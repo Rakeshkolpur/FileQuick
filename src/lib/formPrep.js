@@ -313,6 +313,69 @@ export function centerCropRect(iw, ih, w, h) {
   return { x: 0, y: (ih - chh) / 2, width: iw, height: chh };
 }
 
+/* ---------------------------------------------- name & date on the photo */
+
+/** "2026-12-08" → "08-12-2026" (or with / or . between). */
+export function formatPhotoDate(iso, sep = '-') {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  return m ? [m[3], m[2], m[1]].join(sep) : '';
+}
+
+/**
+ * The photo with a white strip along the bottom carrying the candidate's name
+ * and the date the photo was taken — what UPSC (and some NTA / state forms)
+ * ask for. Returns a canvas with the same shape as spec (w × h), at twice its
+ * size so the text stays crisp when encodeForForm scales it down.
+ *
+ * The photo is centre-cropped into the area above the strip, so the face is
+ * never squashed. Text is black, bold, centred, shrunk to fit the width.
+ */
+export function addNameDateBand(src, spec, { name = '', date = '' } = {}) {
+  const lines = [name.trim().toUpperCase(), date.trim()].filter(Boolean);
+  const S = 2;
+  const w = spec.w * S;
+  const h = spec.h * S;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  if (!lines.length) {
+    const r = centerCropRect(W(src), H(src), w, h);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, r.x, r.y, r.width, r.height, 0, 0, w, h);
+    return c;
+  }
+
+  // strip: ~10 % of the height per line, at least big enough to read
+  const band = Math.round(h * (lines.length === 2 ? 0.2 : 0.12));
+  const ph = h - band;
+  const r = centerCropRect(W(src), H(src), w, ph);
+  const crop = document.createElement('canvas');
+  crop.width = Math.max(1, Math.round(r.width));
+  crop.height = Math.max(1, Math.round(r.height));
+  crop.getContext('2d').drawImage(src, r.x, r.y, r.width, r.height, 0, 0, crop.width, crop.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(scaleTo(crop, w, ph), 0, 0, w, ph);
+
+  ctx.fillStyle = '#000';
+  const lineH = band / lines.length;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  lines.forEach((text, i) => {
+    let size = Math.floor(lineH * 0.72);
+    const font = (px) => `bold ${px}px Arial, "Helvetica Neue", sans-serif`;
+    ctx.font = font(size);
+    while (size > 6 && ctx.measureText(text).width > w * 0.94) {
+      size -= 1;
+      ctx.font = font(size);
+    }
+    ctx.fillText(text, w / 2, ph + lineH * (i + 0.5) + lineH * 0.04);
+  });
+  return c;
+}
+
 /* ------------------------------------------------------------ KB window */
 
 /**
