@@ -7,15 +7,20 @@ import { resolve } from 'path'
 // real domain; this default is the fallback for local builds.
 const SITE_URL = (process.env.VITE_SITE_URL || 'https://filequik.in').replace(/\/+$/, '')
 
-// Replaces __SITE_URL__ in index.html (canonical, og:url, JSON-LD) at build time.
-const siteUrlHtml = {
-  name: 'inject-site-url',
-  transformIndexHtml: (html) => html.replaceAll('__SITE_URL__', SITE_URL),
-}
-
 // The desktop (Electron) build loads assets over file://, so it needs relative
 // URLs. The web build keeps absolute paths for clean canonical URLs.
 const isElectron = process.env.ELECTRON === '1'
+
+// Replaces __SITE_URL__ in index.html (canonical, og:url, JSON-LD) at build time.
+// The desktop app gets no ads: AdSense is for websites only.
+const siteUrlHtml = {
+  name: 'inject-site-url',
+  transformIndexHtml: (html) => {
+    let out = html.replaceAll('__SITE_URL__', SITE_URL)
+    if (isElectron) out = out.replace(/\s*<!-- ADSENSE:START[\s\S]*?ADSENSE:END -->/, '')
+    return out
+  },
+}
 
 // https://vite.dev/config/
 export default defineConfig({

@@ -41,8 +41,22 @@ const PrivacyPolicy = () => {
         <h2 className="text-xl font-semibold text-gray-800 dark:text-white mt-8 mb-4">4. Cookies</h2>
         <p className="mb-6">
           FileQuick itself does not need cookies to work — every tool runs without one. If you see a cookie banner, it is
-          asking permission for the analytics described below; nothing is set until you click "Accept", and declining
-          doesn&apos;t limit anything on the site.
+          asking permission for the analytics described below; analytics cookies are not set until you click "Accept", and
+          declining doesn&apos;t limit anything on the site. Advertising cookies are described in the Advertising section.
+        </p>
+
+        <h2 className="text-xl font-semibold text-gray-800 dark:text-white mt-8 mb-4">Advertising</h2>
+        <p className="mb-6">
+          FileQuick shows ads through Google AdSense to keep the tools free. Third-party vendors, including Google, use
+          cookies to serve ads based on your previous visits to this and other websites. Google&apos;s use of advertising
+          cookies lets it and its partners serve ads based on your visits to FileQuick and/or other sites on the Internet.
+          You can opt out of personalised advertising in{' '}
+          <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer" className="text-purple-600 dark:text-purple-400 hover:underline">Google Ads Settings</a>
+          {' '}or at{' '}
+          <a href="https://www.aboutads.info/choices" target="_blank" rel="noopener noreferrer" className="text-purple-600 dark:text-purple-400 hover:underline">aboutads.info</a>.
+          See{' '}
+          <a href="https://policies.google.com/technologies/ads" target="_blank" rel="noopener noreferrer" className="text-purple-600 dark:text-purple-400 hover:underline">how Google uses information from sites that use its services</a>.
+          Ads never see the files you process.
         </p>
 
         <h2 className="text-xl font-semibold text-gray-800 dark:text-white mt-8 mb-4">5. Analytics</h2>
