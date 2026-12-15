@@ -23,38 +23,94 @@ const kbSlug = (kb) => (kb >= 1024 && kb % 1024 === 0 ? `${kb / 1024}mb` : `${kb
 
 /* ================================================================ images */
 
-// What each size is typically for, and roughly what fits at good quality.
-// (A photo encodes at ~1 bit per pixel as a good-quality JPEG.)
+// What each size is typically for, and roughly what fits at good quality
+// (a photo encodes at ~1 bit per pixel as a good-quality JPEG). Every size
+// has its OWN explanation, situations, tip and questions — the size pages
+// must not be one page with the number swapped.
 const IMAGE_SIZES = {
   10: {
-    use: 'signatures and tiny thumbnails — NEET and JEE accept signatures from 4 KB, SSC and IBPS from 10 KB',
-    fits: 'about 250 × 320 px for a photo, or a full signature at 300 × 100 px',
-    tip: 'At 10 KB a photo has to be small. If the form wants a photo, check whether its minimum is really 10 KB — most exam photos are allowed 20–50 KB.',
+    use: 'signatures, thumb impressions and tiny thumbnails',
+    intro: `10 KB is the smallest limit you will meet on Indian application forms, and it is almost always meant for a signature, a thumb impression or a tiny ID thumbnail — not for a full photo.`,
+    body: [
+      `A signature is dark ink on white paper, which is why it fits in 10 KB at full clarity: big areas of plain white cost almost nothing in a JPEG. A typical 300 × 100 px signature comes out around 6–9 KB at good quality. A face photo is the opposite — skin, hair and background detail all need bytes — so a photo squeezed into 10 KB ends up about 250 × 320 px or visibly blocky.`,
+      `Where you meet it: signature uploads (NEET and JEE accept signatures from 4 KB, SSC and IBPS from 10 KB), left-thumb impressions on some recruitment forms, and small profile thumbnails on government portals. When a form says "10–20 KB", 10 KB is the minimum, not the goal — aim for about 15 KB and you pass both checks.`,
+      `Before compressing a signature, crop tightly around the ink and make the paper pure white. Grey shadows from a phone photo can double the file size and make the signature harder to read; the Signature Resizer cleans that up automatically.`,
+    ],
+    faqs: [
+      { q: 'Why does my photo look bad at 10 KB?', a: 'There are too few bytes for the detail in a face. 10 KB is meant for signatures; if the form wants a photo, check its limit again — exam photos are usually allowed 20–50 KB.' },
+      { q: 'The form says "minimum 10 KB" but my signature is only 6 KB. What now?', a: 'Use Increase Image Size: it raises the quality and, if needed, the dimensions until the file reaches the minimum, without changing how the signature looks.' },
+      { q: 'Should a 10 KB signature be JPG or PNG?', a: 'JPG. Forms almost always ask for JPG, and a photographed signature saved as PNG is often bigger, not smaller.' },
+    ],
   },
   20: {
-    use: 'exam signatures (SSC and IBPS cap them at 20 KB) and small passport-style photos',
-    fits: 'about 350 × 450 px — the standard 3.5 × 4.5 cm exam photo — at decent quality',
-    tip: 'Crop to just the head and shoulders before compressing: fewer pixels of background means more bytes for the face.',
+    use: 'exam signatures and small passport-style photos',
+    intro: `20 KB is the upper limit for exam signatures on SSC and IBPS forms, and a tight but workable size for a small passport-style photo.`,
+    body: [
+      `At 20 KB a standard 3.5 × 4.5 cm exam photo (about 350 × 450 px) still looks clean, as long as the background is plain. A signature has room to spare at 20 KB — it can be large and perfectly crisp.`,
+      `Where you meet it: SSC and IBPS signatures (10–20 KB), the lower end of exam photo ranges (many forms say 20–50 KB, where 20 KB is the minimum), ID-card thumbnails, and school or coaching-centre admission forms.`,
+      `Watch both ends of a range. If a portal says 20–50 KB, a 19 KB photo is rejected just like a 60 KB one, and portals count a kilobyte slightly differently. For a photo in a 20–50 KB range, a target of about 30 KB is the safest choice; use exactly 20 KB only when 20 KB is the maximum, as it is for signatures.`,
+    ],
+    faqs: [
+      { q: 'Is 20 KB enough for a passport-size photo?', a: 'Yes for an online form: about 350 × 450 px fits at good quality. For printing, use the Passport Photo Maker instead — prints need more pixels than a 20 KB file holds.' },
+      { q: 'My signature is 25 KB. How do I get it under 20 KB without losing clarity?', a: 'Drop it here with the 20 KB target. A signature reaches 20 KB just by lowering the JPEG quality a little; the ink stays sharp because white paper costs almost nothing.' },
+      { q: 'The portal rejected my 20 KB photo as "too small". Why?', a: 'The form most likely says 20–50 KB, and the file landed just under its minimum. Set the target to 30 KB and upload again.' },
+    ],
   },
   50: {
-    use: 'exam and job-application photos — SSC, IBPS, SBI and RRB all ask for 20–50 KB',
-    fits: 'about 550 × 700 px, comfortably more than any exam portal asks for',
-    tip: 'A plain, light background compresses far better than a busy room behind you.',
+    use: 'exam and job-application photos',
+    intro: `50 KB is the most common photo limit on Indian recruitment forms — SSC, IBPS, SBI and RRB all accept exam photos up to 50 KB.`,
+    body: [
+      `50 KB is comfortably enough for an exam photo: about 550 × 700 px at good quality, more than any exam portal displays. So the compressor usually only lowers the JPEG quality and does not need to shrink the photo at all.`,
+      `Where you meet it: exam and job-application photos, thumb impressions (IBPS accepts 20–50 KB), small cropped ID-card images, and photo uploads on state recruitment and university portals.`,
+      `Most rejections at 50 KB are not about the file size but the photo itself: a busy background, too much space above the head, or a dark indoor selfie. A plain, light background also compresses far better. If the form fixes the pixels too (for example 200 × 230), use the Exam Photo Resizer, which sets the pixels, background and KB together.`,
+    ],
+    faqs: [
+      { q: 'My phone photo is 3 MB. Can it really go down to 50 KB?', a: 'Yes. A phone photo has around 12 megapixels — far more than a form needs. It is scaled to a sensible size and compressed, and still looks sharp at the size the portal shows it.' },
+      { q: 'What resolution should a 50 KB exam photo be?', a: 'Whatever the form says in pixels; if it only gives a KB limit, around 400 × 500 px is plenty and leaves the file well inside 50 KB at high quality.' },
+      { q: 'Does 50 KB work for a thumb impression?', a: 'Yes. Photograph the thumb impression on white paper in good light, crop it tightly, and it will fit 50 KB easily.' },
+    ],
   },
   100: {
-    use: 'university, scholarship and job-portal uploads, and photos attached to visa or passport applications',
-    fits: 'about 800 × 1000 px — sharp on screen and fine for most printed forms',
-    tip: 'If the form also has a pixel limit, set it first in Resize Image, then compress.',
+    use: 'university, scholarship and job-portal uploads and handwritten declarations',
+    intro: `100 KB leaves room for a clear photo with fine detail. It is a common cap on university, scholarship and job-portal uploads, and for handwritten declarations on bank exam forms.`,
+    body: [
+      `At 100 KB a photo can be about 800 × 1000 px — sharp on screen and fine for most printed forms — and a photographed half-page of handwriting stays easy to read.`,
+      `Where you meet it: the IBPS handwritten declaration (50–100 KB), university and college admission photos, scholarship portals, photos attached to visa or passport applications, and the photo on an online resume.`,
+      `For a handwritten declaration or any photographed text, readability matters more than colour. Shoot in daylight with the page flat and filling the frame. Turning the page into clean black-on-white with the Document Scanner first lets it fit 100 KB at a much higher resolution than a raw photo.`,
+    ],
+    faqs: [
+      { q: 'How do I bring a handwritten declaration under 100 KB?', a: 'Photograph it flat in good light, crop to the text, then compress it here with the 100 KB target. If it still looks grey or uneven, run it through the Document Scanner first.' },
+      { q: 'The form says "less than 100 KB". Will the result pass?', a: 'Almost always. The file stays just under 100 KB, counting 1 KB as 1024 bytes. A few portals count 1 KB as 1000 bytes — if yours still says the file is too big, set the target to 95 KB.' },
+      { q: 'Can I compress a screenshot to 100 KB?', a: 'Yes. Screenshots are usually PNG files and shrink a lot as JPG. Very small text in a screenshot can soften slightly, so keep the target as high as the form allows.' },
+    ],
   },
   200: {
-    use: 'NTA exams (NEET, JEE Main and CUET accept photos up to 200 KB), email attachments and websites',
-    fits: 'about 1100 × 1450 px — close to full-HD',
-    tip: 'Most phone photos land under 200 KB without being resized at all, just by lowering the JPEG quality a little.',
+    use: 'NTA exam photos, email attachments and website images',
+    intro: `200 KB is a generous limit. NTA exams — NEET, JEE Main and CUET — accept photos up to 200 KB, and it is a good size for email attachments and website images.`,
+    body: [
+      `At 200 KB a photo can be about 1100 × 1450 px, close to full HD. Most phone photos get under 200 KB without being resized at all — only the JPEG quality is lowered a little, which you will not notice.`,
+      `Where you meet it: NTA exam photos (10–200 KB), online forms that accept larger photos, product and listing photos, and images for websites and blogs, where 100–200 KB keeps a large picture sharp without slowing the page down.`,
+      `Because 200 KB is roomy, the size is rarely the problem — the photo rules are. Exam photos must show the face clearly, against a light plain background, recently taken. Fix those first, then compress.`,
+    ],
+    faqs: [
+      { q: 'Is 200 KB the same as 0.2 MB?', a: 'Nearly — but portals count megabytes differently, so 0.2 MB can mean anything from 195 to 205 KB. If a "0.2 MB" limit rejects your file, set the target to 190 KB and it passes everywhere.' },
+      { q: 'What size should website images be?', a: 'Large banner images work well at 100–200 KB; small thumbnails should be 20–50 KB. Smaller images make pages load faster, which also helps search ranking.' },
+      { q: 'Will a 200 KB photo be good enough to print?', a: 'For a small print such as a passport photo or 4 × 6 inch photo, yes. For an A4 print, use a bigger file — the 500 KB size or the original.' },
+    ],
   },
   500: {
-    use: 'documents photographed on a phone, ID card scans, listings and portfolio uploads',
-    fits: 'about 1700 × 2300 px — enough to read small print on a photographed document',
-    tip: 'For a photographed page, the Document Scanner gives a cleaner, smaller result than compressing the raw photo.',
+    use: 'documents photographed on a phone, ID card scans and detailed images',
+    intro: `500 KB is meant for documents and detailed images rather than portraits: pages photographed on a phone, ID card scans, product photos and portfolio uploads.`,
+    body: [
+      `At 500 KB an image can be about 1700 × 2300 px — enough to read small print on a photographed document, and enough for a sharp A4 print at normal viewing distance.`,
+      `Where you meet it: certificate and ID uploads on government portals that accept images, insurance-claim and rental photos, e-commerce and property listing photos, and portfolio or design uploads.`,
+      `For a photographed page, the Document Scanner gives a cleaner and smaller result than compressing the raw photo: it flattens the page, whitens the paper and sharpens the text. For several pages, turn them into one PDF with Image to PDF and use Compress PDF instead.`,
+    ],
+    faqs: [
+      { q: 'How do I make a 5 MB phone photo 500 KB?', a: 'Drop it here with the 500 KB target. The tool lowers the quality and, if needed, the size until it fits — usually without any visible change.' },
+      { q: 'Is a 500 KB image good enough to print?', a: 'For an A4 page at normal quality, yes: about 1700 × 2300 px prints at roughly 200 DPI.' },
+      { q: 'Should I upload my document as an image or a PDF?', a: 'Whatever the form asks for. If it accepts both and you have several pages, a PDF keeps them together in one file.' },
+    ],
   },
 };
 export const IMAGE_SIZE_PRESETS = Object.keys(IMAGE_SIZES).map(Number);
@@ -63,6 +119,7 @@ function imageSizePage(kb, indexed) {
   const size = kbText(kb);
   const info = IMAGE_SIZES[kb];
   const others = IMAGE_SIZE_PRESETS.filter((k) => k !== kb).slice(0, 4);
+  const how = `Drop a JPG, PNG or WebP above — the target is already ${size}. It lowers the JPEG quality step by step until the file is just under ${size}, and only scales the picture down if quality alone can't get there. It runs in your browser, so the photo never leaves your device.`;
   return {
     slug: `compress-image-to-${kbSlug(kb)}`,
     toolId: 'compress-image',
@@ -72,18 +129,16 @@ function imageSizePage(kb, indexed) {
     indexed,
     title: `Compress Image to ${size.replace(' ', '')} – Image Resizer ${size} Online Free`,
     h1: `Compress Image to ${size}`,
-    description: `Reduce a photo to under ${size} in seconds — the target is already set to ${size}, it keeps the best quality that fits and resizes only if it must. JPG output for forms. Free, nothing uploaded.`,
+    description: info
+      ? `Reduce a photo to under ${size} for ${info.use}. The target is already set to ${size}; it keeps the best quality that fits. JPG output, free, nothing uploaded.`
+      : `Reduce a photo to under ${size} in seconds — the target is already set to ${size}, it keeps the best quality that fits and resizes only if it must. JPG output for forms. Free, nothing uploaded.`,
     seo: {
       breadcrumb: `Compress Image to ${size}`,
       h1: `How to reduce an image to ${size}`,
-      intro: `Drop a JPG, PNG or WebP above — the target is preset to ${size}. FileQuick lowers the JPEG quality step by step until the file is just under ${size}, and only scales the picture down if quality alone can't get there. It runs in your browser, so the photo never leaves your device.`,
+      intro: info ? `${info.intro} ${how}` : how,
       body: [
-        info
-          ? `${size} is a common upload limit for ${info.use}. At this size you can expect ${info.fits}.`
-          : `Set any size you need — the tool searches for the highest JPEG quality that fits under ${size}.`,
-        'Compress and resize mean different things: resizing changes the width and height in pixels, compressing changes how many bytes those pixels take. Most "image resizer in KB" or "resize image to KB" searches really need compression, which is what this page does first — it only resizes when the target is too small for the photo at its current dimensions.',
-        'The result is always a JPG, because that is the format online forms accept and the one that gets smallest. A PNG or WebP you drop in is converted automatically; transparency becomes white.',
-        ...(info ? [info.tip] : []),
+        ...(info ? info.body : [`Set any size you need — the tool searches for the highest JPEG quality that fits under ${size}.`]),
+        `The result is a JPG, the format online forms accept and the one that gets smallest; a PNG or WebP is converted automatically (transparency becomes white). Need exact pixels as well as KB? The Exam Photo Resizer does both.`,
       ],
       steps: [
         'Drop your image (or several) onto the box above.',
@@ -93,14 +148,14 @@ function imageSizePage(kb, indexed) {
       ],
       faqs: [
         { q: `How do I reduce my photo size to ${size}?`, a: `Upload it here — the target is set to ${size}. The tool lowers quality until the file is just under ${size}; a very small target on a large photo also reduces the pixel size, because quality alone can't reach it.` },
-        { q: `Will my image look worse at ${size}?`, a: kb <= 20 ? 'Somewhat — at this size the picture has to be small or noticeably compressed. Cropping out empty background first keeps the face sharper.' : 'Usually not noticeably. It keeps the highest quality that still fits, and only shrinks the dimensions when there is no other way.' },
-        { q: 'Is "resize image to KB" the same as this?', a: `Yes — when a form says "resize to ${size}" it means the file size. This tool hits the file size; if you also need exact pixels (for example 200 × 230), use the Exam Photo Resizer, which does both.` },
-        { q: 'Is my photo uploaded anywhere?', a: 'No. Compression runs in your browser with the Canvas API — the image never leaves your device.' },
-        { q: 'Can I do several photos at once?', a: `Yes. Drop as many as you like; each is compressed to ${size} and you can download them together as a ZIP.` },
+        ...(info ? info.faqs : []),
+        { q: 'Is my photo uploaded anywhere?', a: `No. Compression runs in your browser — the image never leaves your device, and you can do several at once and download them as a ZIP.` },
       ],
       related: [
         { id: 'exam-photo-resizer', text: 'exact pixels and KB for exam forms in one go' },
         { id: 'signature-resizer', text: 'signatures cleaned up and sized for forms' },
+        ...(kb <= 20 ? [{ id: 'increase-image-size', text: 'when a file is below the minimum size' }] : []),
+        ...(kb >= 100 ? [{ id: 'document-scanner', text: 'clean scans of photographed pages' }] : []),
         ...others.map((k) => ({ id: `compress-image-to-${kbSlug(k)}`, text: `when the limit is ${kbText(k)}` })),
         { id: 'resize-image', text: 'change the width and height in pixels' },
         { id: 'passport-photo', text: 'passport and visa photos with the right background' },
@@ -271,22 +326,64 @@ const SSC_SIGN = {
 
 /* ================================================================== PDF */
 
+// Like the image sizes: each PDF size gets its own explanation, situations,
+// tip and questions.
 const PDF_SIZES = {
   100: {
-    fits: 'one or two scanned pages at readable quality, or a text-only PDF of many pages',
-    use: 'certificates, mark sheets and ID proofs on exam and government portals',
+    use: 'single certificates, mark sheets and ID proofs',
+    intro: `100 KB is a tight limit, used by exam and government portals for one certificate at a time — a mark sheet, a caste certificate or an ID proof, usually a single page.`,
+    body: [
+      `100 KB holds one or two scanned pages at readable quality, or many pages of typed text. A colour A4 scan at 150 DPI is about 1240 × 1750 px — getting that under 100 KB means compressing the page image firmly, which is fine for printed text but softens photos on the page.`,
+      `Where you meet it: certificate uploads on exam and recruitment portals (education, category, domicile), university verification, and state government service portals.`,
+      `Start from a good scan: greyscale at 150 DPI, cropped to the paper (no scanner-lid border), one certificate per file. If you only have a phone photo of the certificate, the Document Scanner turns it into a clean, light PDF that fits 100 KB far more easily.`,
+    ],
+    faqs: [
+      { q: 'My one-page scan is 2 MB. Can it really get to 100 KB?', a: 'Usually, yes — a scanned page is one big picture, and most of its size is detail the eye does not need. Text stays readable; if it is still too big, rescan in greyscale at 150 DPI.' },
+      { q: 'Should I scan in colour or black and white for 100 KB?', a: 'Greyscale. It keeps stamps and signatures readable at a fraction of the size of a colour scan. Use colour only if the portal asks for a colour copy.' },
+      { q: 'Can two certificates fit in one 100 KB PDF?', a: 'Two typed or cleanly scanned pages often fit. Merge them with Merge PDF, then compress; if they don\'t fit, upload them separately if the form allows.' },
+    ],
   },
   200: {
-    fits: 'two to four scanned pages, or a digital PDF with a few photos',
-    use: 'admission forms, caste and income certificates, and bank KYC uploads',
+    use: 'admission forms, income and caste certificates and bank KYC',
+    intro: `200 KB fits a short document of a few pages — admission forms, income and caste certificates, and KYC documents for banks and loan applications.`,
+    body: [
+      `200 KB holds two to four scanned pages, or a digital PDF with a few photos in it — enough for a certificate with its back side, or a small set of ID proofs.`,
+      `Where you meet it: college and school admission portals, income, caste and residence certificates, bank and loan KYC (PAN, Aadhaar, address proof), and scholarship verification documents.`,
+      `When a portal wants several ID proofs in one 200 KB file, put them on as few pages as possible — for example the front and back of a card on one page — rather than one card per page. Every scanned page costs size, so fewer pages leave more bytes for readable text.`,
+    ],
+    faqs: [
+      { q: 'How do I put the front and back of an ID card in one PDF under 200 KB?', a: 'Photograph both sides, combine them with Image to PDF (one page each, or both on one page), then compress the PDF here with the 200 KB target.' },
+      { q: 'Why is my 2-page PDF bigger than a 20-page report?', a: 'Scanned pages are pictures; typed pages are text. A single colour scan can be bigger than a whole typed report — the compressor works on those pictures.' },
+      { q: 'Will a compressed KYC document still be readable?', a: 'Yes. The engine keeps the highest image quality that fits 200 KB, and text that is real text in the PDF is never touched.' },
+    ],
   },
   500: {
-    fits: 'around five to ten scanned pages',
-    use: 'job applications, scholarship documents and multi-page forms',
+    use: 'job applications, scholarship bundles and multi-page forms',
+    intro: `500 KB holds a multi-page document — a job application with several certificates, a scholarship bundle, or a long filled-in form.`,
+    body: [
+      `500 KB holds around five to ten scanned pages at good, readable quality — or a long typed document with some images.`,
+      `Where you meet it: recruitment applications that want all education certificates in one file, scholarship applications, multi-page government forms, and rental or service agreements sent for verification.`,
+      `Before compressing a bundle, clean it up. Blank back pages from a duplex scan still cost size — delete them with Remove Pages. Put the pages in the order the form lists them with Organize PDF, so the person checking it finds everything.`,
+    ],
+    faqs: [
+      { q: 'I have 15 certificates. How do I fit them into 500 KB?', a: 'Merge them into one PDF, delete blank pages, then compress here with the 500 KB target. If it still doesn\'t fit, rescan the worst pages in greyscale — or split the bundle if the form allows more than one file.' },
+      { q: 'Do blank pages add to the file size?', a: 'Scanned blank pages do — a scanner records the paper texture and shadows as a picture. Remove them before compressing.' },
+      { q: 'My PDF is password-protected. Can I compress it?', a: 'Unlock it first with Unlock PDF (you need the password), then compress it here.' },
+    ],
   },
   1024: {
-    fits: 'ten to twenty scanned pages, or a long report with images',
-    use: 'email attachments, tender documents and portals with a 1 MB cap',
+    use: 'email attachments, tenders and portals with a 1 MB cap',
+    intro: `1 MB is the most common cap for portal uploads and email-friendly PDFs: reports, tender documents, resumes with photos, and long scanned bundles.`,
+    body: [
+      `1 MB holds ten to twenty scanned pages, or a long report with charts and photos, at good quality.`,
+      `Where you meet it: job portals and resume uploads, tender and vendor registration documents, project reports, and offices or email systems that reject large attachments.`,
+      `A resume or report exported from Word or PowerPoint is normally small; when it comes out at several megabytes, the cause is almost always a full-resolution photo or slide image inside it. Compressing brings those images down to screen quality and leaves the text exactly as it was.`,
+    ],
+    faqs: [
+      { q: 'Is 1 MB 1000 KB or 1024 KB?', a: 'Both are used. This page aims under 1024 KB; if a portal counts 1 MB as 1000 KB and still says the file is too big, type 950 KB as the target.' },
+      { q: 'Why is my exported PowerPoint PDF so large?', a: 'Slides often carry full-size photos and backgrounds. Compressing shrinks those images; the slide text and layout stay the same.' },
+      { q: 'Will a 1 MB PDF go through email?', a: 'Yes — practically every email service accepts attachments far larger than 1 MB. The 1 MB limit usually comes from the website or office you are sending it to.' },
+    ],
   },
 };
 export const PDF_SIZE_PRESETS = Object.keys(PDF_SIZES).map(Number);
@@ -295,6 +392,7 @@ function pdfSizePage(kb, indexed) {
   const size = kbText(kb);
   const info = PDF_SIZES[kb];
   const others = PDF_SIZE_PRESETS.filter((k) => k !== kb);
+  const how = `Drop your PDF above — "Aim for a target size" is already set to ${size}. The engine tries a lossless clean-up first, then recompresses the images inside the PDF to the highest quality that still fits. Text and fonts stay sharp and searchable.`;
   return {
     slug: `compress-pdf-to-${kbSlug(kb)}`,
     toolId: 'pdf-compressor',
@@ -306,18 +404,16 @@ function pdfSizePage(kb, indexed) {
       ? 'Reduce PDF to 1 MB – Compress PDF Under 1 MB Online Free'
       : `Compress PDF to ${size} Online – Reduce PDF File Size to ${size}`,
     h1: kb === 1024 ? 'Compress PDF to 1 MB' : `Compress PDF to ${size}`,
-    description: `Shrink a PDF to under ${size} for an upload limit. It keeps text sharp and selectable and lowers image quality only as far as needed to fit ${size}. Free, no sign-up.`,
+    description: info
+      ? `Shrink a PDF to under ${size} for ${info.use}. Text stays sharp and selectable; images are compressed only as far as needed. Free, no sign-up.`
+      : `Shrink a PDF to under ${size} for an upload limit. It keeps text sharp and selectable and lowers image quality only as far as needed to fit ${size}. Free, no sign-up.`,
     seo: {
       breadcrumb: `Compress PDF to ${size}`,
       h1: `How to reduce a PDF to ${size}`,
-      intro: `Drop your PDF above — "Aim for a target size" is already set to ${size}. The engine tries a lossless clean-up first, then recompresses the images inside the PDF, searching for the highest image quality that still fits under ${size}. Text and fonts are never rasterised, so they stay sharp and searchable.`,
+      intro: info ? `${info.intro} ${how}` : how,
       body: [
-        info
-          ? `${size} usually holds ${info.fits}. It is a typical limit for ${info.use}.`
-          : `Any target works — the engine stops at the sharpest version that fits under ${size}.`,
-        'What makes a PDF big is almost always the pictures in it — scanned pages are one big photo each. Text costs very little. That is why a scanned 10-page certificate bundle needs much more squeezing than a 50-page typed report.',
-        `If the result still doesn't fit, the tool tells you instead of quietly wrecking the file. Then: delete pages the form doesn't need with Remove Pages, or split the PDF and upload the parts. For scans, rescanning at 150 DPI in greyscale makes a much smaller starting file.`,
-        'Your PDF is sent over a secure connection to our compression server, processed, and deleted straight away — it is never stored or looked at.',
+        ...(info ? info.body : [`Any target works — the engine stops at the sharpest version that fits under ${size}.`]),
+        `If it can't fit, the tool says so instead of wrecking the file. The PDF is processed over a secure connection and deleted straight away — never stored.`,
       ],
       steps: [
         'Drop your PDF onto the box above.',
@@ -327,13 +423,13 @@ function pdfSizePage(kb, indexed) {
       ],
       faqs: [
         { q: `How do I compress a PDF to ${size}?`, a: `Upload it here — the ${size} target is already set. The engine recompresses the images inside the PDF until it fits, keeping the text as real, selectable text.` },
-        { q: 'Will my PDF become blurry?', a: 'Text stays perfectly sharp. Photos and scanned pages get softer the smaller the target — the engine keeps the highest quality that still fits.' },
-        { q: `What if my PDF can't get down to ${size}?`, a: 'You will see "Target not reached" with the smallest safe version. Remove pages you don\'t need, or split the PDF, and try again.' },
+        ...(info ? info.faqs : []),
         { q: 'Is it safe to upload my documents?', a: 'The file travels over HTTPS, is processed on our server and deleted immediately afterwards. Nothing is kept.' },
       ],
       related: [
         { id: 'delete-pages', text: 'drop pages the form doesn\'t need' },
         { id: 'split-pdf', text: 'upload a big PDF in parts' },
+        ...(kb >= 500 ? [{ id: 'organize-pdf', text: 'put the pages in order' }] : [{ id: 'merge-pdf', text: 'combine certificates into one file' }]),
         ...others.map((k) => ({ id: `compress-pdf-to-${kbSlug(k)}`, text: `when the limit is ${kbText(k)}` })),
         { id: 'image-to-pdf', text: 'turn photos into a PDF first' },
         { id: 'document-scanner', text: 'clean, small scans from phone photos' },
