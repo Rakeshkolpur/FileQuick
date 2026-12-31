@@ -26,7 +26,7 @@ export const DESKTOP = {
   available: true,
   version: VERSION,
   platform: 'Windows 10 & 11 · 64-bit',
-  sizeLabel: '~260 MB', // confirmed from the v1.0.1 release asset
+  sizeLabel: '~310 MB', // confirmed from the v1.0.23 release asset
   downloadUrl: releaseDownloadUrl(VERSION),
   releasesUrl: `https://github.com/${OWNER}/${REPO}/releases`,
 };
