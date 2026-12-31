@@ -36,7 +36,7 @@ export const LogoMark = ({ className = 'h-9 w-9' }) => (
   </svg>
 );
 
-const Logo = ({ className = '', markClassName = 'h-9 w-9', wordClassName = 'text-[1.35rem]', showTagline = false }) => (
+const Logo = ({ className = '', markClassName = 'h-9 w-9', wordClassName = 'text-[1.35rem]', showTagline = false, taglineClassName = 'block' }) => (
   <span className={`inline-flex items-center gap-2.5 ${className}`}>
     <LogoMark className={markClassName} />
     <span className="leading-none">
@@ -45,7 +45,7 @@ const Logo = ({ className = '', markClassName = 'h-9 w-9', wordClassName = 'text
         <span className="bg-gradient-to-r from-blue-600 to-violet-600 bg-clip-text text-transparent">Quick</span>
       </span>
       {showTagline && (
-        <span className="block whitespace-nowrap text-[0.58rem] font-semibold tracking-[0.14em] text-gray-500 dark:text-gray-400 mt-1">
+        <span className={`${taglineClassName} whitespace-nowrap text-[0.58rem] font-semibold tracking-[0.14em] text-gray-500 dark:text-gray-400 mt-1`}>
           ALL YOUR FILE TOOLS.{' '}
           <span className="bg-gradient-to-r from-blue-600 to-violet-600 bg-clip-text text-transparent">ONE PLACE.</span>
         </span>

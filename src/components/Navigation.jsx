@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LuMonitorDown } from 'react-icons/lu';
 import styles from './Navigation.module.css';
@@ -44,8 +44,20 @@ const MegaMenu = ({ columns, onNavigate }) => {
   const cols = total <= 8 ? 2 : total <= 16 ? 3 : 4;
   let running = 0;
 
+  // Centred under its button, then nudged sideways so a wide panel never
+  // opens past the edge of a small laptop screen.
+  const panel = useRef(null);
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    const { left, right } = panel.current.getBoundingClientRect();
+    const edge = 16;
+    const screen = document.documentElement.clientWidth;
+    if (left < edge) setShift(edge - left);
+    else if (right > screen - edge) setShift(Math.max(edge - left, screen - edge - right));
+  }, []);
+
   return (
-    <div className="absolute top-full left-1/2 -translate-x-1/2 pt-3 z-40">
+    <div ref={panel} style={{ marginLeft: shift }} className="absolute top-full left-1/2 -translate-x-1/2 pt-3 z-40">
       <div
         className={`${styles.menuPanel} bg-white dark:bg-gray-800 rounded-xl shadow-2xl ring-1 ring-black/5 dark:ring-white/10 p-4`}
       >
@@ -154,13 +166,20 @@ const Navigation = () => {
       <div className="container mx-auto px-4">
         <div className="flex justify-between items-center h-16">
           <Link to="/" className="flex items-center" onClick={closeAll} aria-label="FileQuick — home">
-            <Logo markClassName="h-10 w-10" wordClassName="text-xl" showTagline />
+            {/* The tagline can't wrap: no room for it on phones, or beside the full
+                menu on small laptops (1024-1279px). */}
+            <Logo
+              markClassName="h-10 w-10"
+              wordClassName="text-xl"
+              showTagline
+              taglineClassName="hidden sm:block lg:hidden xl:block"
+            />
           </Link>
 
           <div className="hidden lg:flex items-center gap-0.5 rounded-full border border-black/[0.06] bg-white/50 px-1.5 py-1 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-white/[0.06]">
             <Link
               to="/"
-              className="whitespace-nowrap px-3 py-1.5 rounded-full text-sm font-medium text-gray-700 transition-colors hover:bg-black/[0.04] hover:text-purple-600 dark:text-gray-200 dark:hover:bg-white/10 dark:hover:text-purple-300"
+              className="hidden xl:block whitespace-nowrap px-3 py-1.5 rounded-full text-sm font-medium text-gray-700 transition-colors hover:bg-black/[0.04] hover:text-purple-600 dark:text-gray-200 dark:hover:bg-white/10 dark:hover:text-purple-300"
             >
               Home
             </Link>
@@ -224,9 +243,12 @@ const Navigation = () => {
               <Link
                 to="/download"
                 onClick={closeAll}
+                aria-label="Download"
+                title="Download the Windows app"
                 className="hidden lg:inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-black/[0.08] bg-white/50 px-3.5 py-1.5 text-sm font-semibold text-gray-700 shadow-sm backdrop-blur-md transition-colors hover:border-indigo-300 hover:text-indigo-700 dark:border-white/10 dark:bg-white/[0.06] dark:text-gray-200 dark:hover:border-indigo-600"
               >
-                <LuMonitorDown className="h-4 w-4" /> Download
+                <LuMonitorDown className="h-4 w-4" />
+                <span className="hidden xl:inline">Download</span>
               </Link>
             )}
             <Link
