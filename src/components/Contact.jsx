@@ -1,7 +1,7 @@
 import React from 'react';
 import { usePageMeta } from '../lib/seo';
 
-const EMAIL = 'mju646139@gmail.com';
+const EMAIL = 'officialteluguyoutub@gmail.com';
 
 const Contact = () => {
   usePageMeta({

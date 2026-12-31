@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { desktopInfo, isDesktop } from '../lib/desktop';
 
-const SUPPORT_EMAIL = 'mju646139@gmail.com';
+const SUPPORT_EMAIL = 'officialteluguyoutub@gmail.com';
 
 /**
  * A small "send feedback" modal. No backend, no account — it builds a

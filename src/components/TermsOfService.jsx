@@ -84,7 +84,7 @@ const TermsOfService = () => {
         
         <div className="border-t border-gray-200 dark:border-gray-700 pt-8 mt-10">
           <p className="italic text-gray-600 dark:text-gray-400">
-            If you have any questions or concerns, please contact us at mju646139@gmail.com
+            If you have any questions or concerns, please contact us at officialteluguyoutub@gmail.com
           </p>
         </div>
       </div>

@@ -87,7 +87,7 @@ const PrivacyPolicy = () => {
         
         <h2 className="text-xl font-semibold text-gray-800 dark:text-white mt-8 mb-4">9. Contact Us</h2>
         <p className="mb-8">
-          If you have any questions about this Privacy Policy, please contact us at mju646139@gmail.com
+          If you have any questions about this Privacy Policy, please contact us at officialteluguyoutub@gmail.com
         </p>
         
         <div className="border-t border-gray-200 dark:border-gray-700 pt-8 mt-10">
