@@ -174,8 +174,11 @@ const ToolWrapper = ({ toolId: toolIdProp, pageMeta, toolProps, active = true } 
 
   // A mounted tool may register an in-page "back" action (see ToolBackContext).
   const innerBackRef = useRef(null);
+  const [fileOpen, setFileOpen] = useState(false); // past the upload screen
   const registerBack = useCallback((fn) => {
     innerBackRef.current = typeof fn === 'function' ? fn : null;
+    // Tools clear and re-register on every render; read only where it settles.
+    queueMicrotask(() => setFileOpen(!!innerBackRef.current));
   }, []);
 
   const handleBack = useCallback(() => {
@@ -202,19 +205,19 @@ const ToolWrapper = ({ toolId: toolIdProp, pageMeta, toolProps, active = true } 
   const isReady = tool.status !== 'soon' && LazyTool;
   // `minimal` — editor tools: no title block, no breadcrumb, no footer, widest.
   // `slim` — every PDF tool: drop the title block + breadcrumb (small title by
-  // the Back button instead) and go wider, but keep the related-tools footer.
+  // the Back button instead), but keep the related-tools footer.
   const minimal = tool.chrome === 'min';
   const slim = minimal || tool.category === 'pdf';
-  // The huge PDF editors need every pixel; a minimal image tool just wants the
+  // The huge PDF editors need every pixel once a PDF is open (their upload
+  // screen lines up with the rest of the site); a minimal image tool just wants the
   // chrome gone, not a 1760px canvas.
-  const width = minimal
-    ? (tool.category === 'image' ? 'max-w-6xl' : 'max-w-[110rem]')
-    : slim ? 'max-w-[100rem]' : 'max-w-7xl';
+  const wide = minimal && tool.category === 'pdf' && fileOpen;
+  const width = wide ? 'max-w-[110rem]' : minimal && tool.category === 'image' ? 'max-w-6xl' : 'max-w-7xl';
 
   const heading = pageMeta?.h1 || tool.title;
 
   return (
-    <div className={`${width} mx-auto`}>
+    <div className={`${width} mx-auto`} data-wide={wide || undefined}>
       <TopBar tool={{ ...tool, title: heading }} onBack={handleBack} minimal={slim} />
 
       {!slim && (
@@ -247,7 +250,7 @@ const ToolWrapper = ({ toolId: toolIdProp, pageMeta, toolProps, active = true } 
       </ErrorBoundary>
 
       {isReady && (minimal ? (pageMeta?.seoContent || toolSeo) : true) && (
-        <div className="mt-10 md:mt-16">
+        <div className="mx-auto mt-10 max-w-7xl md:mt-16">
           {/* Phones keep the tool itself up front; the reading material sits
               behind one button (still in the page, so search engines see it). */}
           <button

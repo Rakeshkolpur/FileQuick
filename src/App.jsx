@@ -32,7 +32,8 @@ const App = () => {
       <BackgroundPreload />
       <Analytics />
       <Navigation />
-      <main className="flex-grow container mx-auto overflow-x-clip px-4 py-8">
+      {/* data-wide (the big PDF editors, see ToolWrapper) opts out of the column */}
+      <main className="page-column flex-grow overflow-x-clip py-8 has-data-wide:max-w-[96rem]">
         <AppRoutes />
       </main>
       <Footer />

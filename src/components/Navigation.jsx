@@ -163,7 +163,7 @@ const Navigation = () => {
 
   return (
     <nav className={navClass}>
-      <div className="container mx-auto px-4">
+      <div className="page-column">
         <div className="flex justify-between items-center h-16">
           <Link to="/" className="flex items-center" onClick={closeAll} aria-label="FileQuick — home">
             {/* The tagline can't wrap: no room for it on phones, or beside the full

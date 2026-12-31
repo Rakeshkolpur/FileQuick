@@ -2,6 +2,17 @@
 
 
 /* Custom styles will be added in App.css */
+
+/* The site's page column: header, pages and footer share these side gaps. */
+@utility page-column {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 80rem;
+  padding-inline: 1rem;
+  @media (width >= 64rem) {
+    padding-inline: 2rem;
+  }
+}
 @custom-variant dark (&:where(.dark, .dark *));
 
 

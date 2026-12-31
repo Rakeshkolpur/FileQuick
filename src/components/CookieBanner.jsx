@@ -25,8 +25,8 @@ const CookieBanner = () => {
   const decline = () => { setConsent('declined'); setVisible(false); };
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 border-t border-gray-200 bg-white/95 p-4 backdrop-blur dark:border-gray-700 dark:bg-gray-900/95">
-      <div className="container mx-auto flex flex-wrap items-center justify-between gap-3">
+    <div className="fixed inset-x-0 bottom-0 z-50 border-t border-gray-200 bg-white/95 py-4 backdrop-blur dark:border-gray-700 dark:bg-gray-900/95">
+      <div className="page-column flex flex-wrap items-center justify-between gap-3">
         <p className="text-[13px] text-gray-600 dark:text-gray-300">
           We use a little analytics to see which tools people find useful — nothing about your files, ever.{' '}
           <Link to="/privacy-policy" className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
